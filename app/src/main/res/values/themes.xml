@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Youcan" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- Base application theme using Material 3 Expressive and edge-to-edge -->
+    <style name="Theme.Youcan" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
+    <!-- Official Android Core SplashScreen theme -->
+    <style name="Theme.Youcan.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/window_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.Youcan</item>
     </style>
 </resources>

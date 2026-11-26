@@ -23,6 +23,9 @@ interface ReminderDao {
     @Query("SELECT * FROM study_reminders ORDER BY hour ASC, minute ASC")
     fun getAllReminders(): Flow<List<StudyReminderEntity>>
 
+    @Query("SELECT * FROM study_reminders ORDER BY hour ASC, minute ASC")
+    suspend fun getAllRemindersSync(): List<StudyReminderEntity>
+
     @Query("SELECT * FROM study_reminders WHERE isEnabled = 1")
     suspend fun getEnabledRemindersSync(): List<StudyReminderEntity>
 

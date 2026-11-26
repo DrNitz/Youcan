@@ -7,15 +7,28 @@ import android.content.Intent
 import android.os.Build
 import com.drnitz.youcan.data.local.dao.DailyPlanDao
 import com.drnitz.youcan.data.local.entity.DailyPlanEntity
+import com.drnitz.youcan.domain.model.SubTask
 import com.drnitz.youcan.domain.model.TaskItem
+import com.drnitz.youcan.domain.model.TaskPriority
 import com.drnitz.youcan.receiver.ExactAlarmReceiver
 import com.drnitz.youcan.widget.WidgetUpdateHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 
 class PlanRepository(
     private val context: Context,
@@ -27,6 +40,11 @@ class PlanRepository(
         return dailyPlanDao.getPlansForDay(date.toEpochDay()).map { list ->
             list.map { it.toDomain() }
         }
+    }
+
+    fun getScheduledDatesBetween(fromDate: LocalDate, toDate: LocalDate): Flow<Set<Long>> {
+        return dailyPlanDao.getScheduledDateEpochDays(fromDate.toEpochDay(), toDate.toEpochDay())
+            .map { it.toSet() }
     }
 
     fun getAllUpcomingTasks(fromDate: LocalDate = LocalDate.now()): Flow<List<TaskItem>> {
@@ -41,16 +59,37 @@ class PlanRepository(
         targetMinutes: Int = 0,
         hasReminder: Boolean = false,
         reminderHour: Int? = null,
-        reminderMinute: Int? = null
+        reminderMinute: Int? = null,
+        priority: TaskPriority = TaskPriority.MEDIUM,
+        estimatedMinutes: Int = targetMinutes,
+        subtasks: List<SubTask> = emptyList(),
+        startMinuteOfDay: Int? = null,
+        endMinuteOfDay: Int? = null,
+        categoryLabel: String = "",
+        seriesKey: String = UUID.randomUUID().toString()
     ): Long {
+        val computedMinutes = when {
+            startMinuteOfDay != null && endMinuteOfDay != null && endMinuteOfDay > startMinuteOfDay ->
+                endMinuteOfDay - startMinuteOfDay
+            estimatedMinutes > 0 -> estimatedMinutes
+            subtasks.any { it.durationMinutes > 0 } -> subtasks.sumOf { it.durationMinutes.coerceAtLeast(0) }
+            else -> targetMinutes
+        }
         val entity = DailyPlanEntity(
             dateEpochDay = date.toEpochDay(),
             task = task,
             isCompleted = false,
-            targetMinutes = targetMinutes,
+            targetMinutes = computedMinutes,
+            estimatedMinutes = computedMinutes,
+            priority = priority.name,
+            subtasksJson = serializeSubtasks(subtasks),
             hasReminder = hasReminder,
             reminderHour = reminderHour,
-            reminderMinute = reminderMinute
+            reminderMinute = reminderMinute,
+            startMinuteOfDay = startMinuteOfDay,
+            endMinuteOfDay = endMinuteOfDay,
+            categoryLabel = categoryLabel.trim(),
+            seriesKey = seriesKey.ifBlank { UUID.randomUUID().toString() }
         )
         val id = dailyPlanDao.insertPlan(entity)
         val saved = entity.copy(id = id).toDomain()
@@ -59,6 +98,93 @@ class PlanRepository(
         }
         WidgetUpdateHelper.updateAll(context)
         return id
+    }
+
+    suspend fun toggleSubTask(task: TaskItem, subTaskId: String) {
+        val updatedSubtasks = task.subtasks.map {
+            if (it.id == subTaskId && it.movedToDateEpochDay == null) {
+                it.copy(isCompleted = !it.isCompleted)
+            } else {
+                it
+            }
+        }
+        val allResolved = updatedSubtasks.isNotEmpty() && updatedSubtasks.all { it.isResolved }
+        updateTask(task.copy(subtasks = updatedSubtasks, isCompleted = allResolved))
+    }
+
+    suspend fun addSubTaskToSchedule(
+        task: TaskItem,
+        title: String,
+        durationMinutes: Int = 0
+    ) {
+        val cleaned = title.trim()
+        if (cleaned.isEmpty()) return
+        val newSub = SubTask(
+            title = cleaned,
+            durationMinutes = durationMinutes.coerceAtLeast(0)
+        )
+        val updatedSubtasks = task.subtasks + newSub
+        updateTask(task.copy(subtasks = updatedSubtasks, isCompleted = false))
+    }
+
+    /**
+     * Moves a single child task from [task] onto [targetDate] inside the matching schedule block
+     * (creating the companion schedule on [targetDate] if needed), while leaving the original item
+     * struck through with "Moved" metadata and marking [task] completed if all items are resolved.
+     */
+    suspend fun moveSubTaskToDate(
+        task: TaskItem,
+        subTaskId: String,
+        targetDate: LocalDate = task.date.plusDays(1)
+    ) {
+        val targetEpochDay = targetDate.toEpochDay()
+        val existingOnTarget = dailyPlanDao.getPlansForDaySync(targetEpochDay).map { it.toDomain() }
+        val result = planSingleSubtaskMove(
+            sourceSchedule = task,
+            subTaskId = subTaskId,
+            targetDate = targetDate,
+            existingTargetSchedules = existingOnTarget
+        ) ?: return
+
+        dailyPlanDao.updatePlan(result.updatedSource.toEntity())
+        if (result.updatedSource.isCompleted) {
+            cancelAlarm(result.updatedSource)
+        }
+        if (result.updatedExistingTarget != null) {
+            dailyPlanDao.updatePlan(result.updatedExistingTarget.toEntity())
+        } else if (result.newTargetToInsert != null) {
+            dailyPlanDao.insertPlan(result.newTargetToInsert.toEntity())
+        }
+        WidgetUpdateHelper.updateAll(context)
+    }
+
+    /**
+     * Continues an entire schedule block (standalone if it has no subtasks, or all remaining
+     * uncompleted subtasks if multi-task) onto [targetDate], merging cleanly into any matching
+     * schedule already present on [targetDate].
+     */
+    suspend fun continueScheduleToDate(
+        task: TaskItem,
+        targetDate: LocalDate = task.date.plusDays(1)
+    ) {
+        val targetEpochDay = targetDate.toEpochDay()
+        val existingOnTarget = dailyPlanDao.getPlansForDaySync(targetEpochDay).map { it.toDomain() }
+        val result = planScheduleContinuation(
+            sourceSchedule = task,
+            targetDate = targetDate,
+            existingTargetSchedules = existingOnTarget
+        ) ?: return
+
+        dailyPlanDao.updatePlan(result.updatedSource.toEntity())
+        if (result.updatedSource.isCompleted) {
+            cancelAlarm(result.updatedSource)
+        }
+        if (result.updatedExistingTarget != null) {
+            dailyPlanDao.updatePlan(result.updatedExistingTarget.toEntity())
+        } else if (result.newTargetToInsert != null) {
+            dailyPlanDao.insertPlan(result.newTargetToInsert.toEntity())
+        }
+        WidgetUpdateHelper.updateAll(context)
     }
 
     suspend fun addPlan(date: LocalDate, task: String, targetMinutes: Int = 0): Long {
@@ -76,7 +202,15 @@ class PlanRepository(
     }
 
     suspend fun togglePlanCompletion(item: TaskItem) {
-        val updated = item.copy(isCompleted = !item.isCompleted)
+        val updated = if (item.subtasks.isEmpty()) {
+            item.copy(isCompleted = !item.isCompleted)
+        } else {
+            val nextDone = !item.isEffectivelyDone
+            val updatedSubtasks = item.subtasks.map { sub ->
+                if (sub.movedToDateEpochDay != null) sub else sub.copy(isCompleted = nextDone)
+            }
+            item.copy(subtasks = updatedSubtasks, isCompleted = nextDone)
+        }
         dailyPlanDao.updatePlan(updated.toEntity())
         if (updated.isCompleted) {
             cancelAlarm(item)
@@ -102,21 +236,11 @@ class PlanRepository(
     }
 
     suspend fun copyPlansToDate(fromDate: LocalDate, toDate: LocalDate) {
-        val sourcePlans = dailyPlanDao.getPlansForDaySync(fromDate.toEpochDay())
-        val newEntities = sourcePlans.map {
-            DailyPlanEntity(
-                dateEpochDay = toDate.toEpochDay(),
-                task = it.task,
-                isCompleted = false,
-                targetMinutes = it.targetMinutes,
-                hasReminder = it.hasReminder,
-                reminderHour = it.reminderHour,
-                reminderMinute = it.reminderMinute
-            )
-        }
-        if (newEntities.isNotEmpty()) {
-            dailyPlanDao.insertPlans(newEntities)
-            WidgetUpdateHelper.updateAll(context)
+        val sourcePlans = dailyPlanDao.getPlansForDaySync(fromDate.toEpochDay()).map { it.toDomain() }
+        for (plan in sourcePlans) {
+            if (!plan.isEffectivelyDone) {
+                continueScheduleToDate(plan, toDate)
+            }
         }
     }
 
@@ -183,9 +307,17 @@ class PlanRepository(
             task = task,
             isCompleted = isCompleted,
             targetMinutes = targetMinutes,
+            estimatedMinutes = if (estimatedMinutes > 0) estimatedMinutes else targetMinutes,
+            priority = TaskPriority.fromString(priority),
+            subtasks = parseSubtasks(subtasksJson),
             hasReminder = hasReminder,
             reminderHour = reminderHour,
-            reminderMinute = reminderMinute
+            reminderMinute = reminderMinute,
+            startMinuteOfDay = startMinuteOfDay,
+            endMinuteOfDay = endMinuteOfDay,
+            categoryLabel = categoryLabel,
+            seriesKey = seriesKey,
+            movedToDateEpochDay = movedToDateEpochDay
         )
     }
 
@@ -196,10 +328,239 @@ class PlanRepository(
             task = task,
             isCompleted = isCompleted,
             targetMinutes = targetMinutes,
+            estimatedMinutes = if (estimatedMinutes > 0) estimatedMinutes else targetMinutes,
+            priority = priority.name,
+            subtasksJson = serializeSubtasks(subtasks),
             hasReminder = hasReminder,
             reminderHour = reminderHour,
-            reminderMinute = reminderMinute
+            reminderMinute = reminderMinute,
+            startMinuteOfDay = startMinuteOfDay,
+            endMinuteOfDay = endMinuteOfDay,
+            categoryLabel = categoryLabel,
+            seriesKey = seriesKey,
+            movedToDateEpochDay = movedToDateEpochDay
         )
+    }
+
+    data class ScheduleMovePlan(
+        val updatedSource: TaskItem,
+        val updatedExistingTarget: TaskItem? = null,
+        val newTargetToInsert: TaskItem? = null
+    )
+
+    companion object {
+        private val jsonEngine = Json { ignoreUnknownKeys = true }
+
+        internal fun parseSubtasks(json: String?): List<SubTask> {
+            if (json.isNullOrBlank() || json == "[]") return emptyList()
+            return try {
+                jsonEngine.parseToJsonElement(json).jsonArray.mapNotNull { element ->
+                    val obj = element.jsonObject
+                    val title = obj["title"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                    SubTask(
+                        id = obj["id"]?.jsonPrimitive?.content ?: UUID.randomUUID().toString(),
+                        title = title,
+                        isCompleted = obj["isCompleted"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        durationMinutes = obj["durationMinutes"]?.jsonPrimitive?.intOrNull ?: 0,
+                        movedToDateEpochDay = obj["movedToDateEpochDay"]?.jsonPrimitive?.longOrNull
+                    )
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        internal fun serializeSubtasks(subtasks: List<SubTask>): String {
+            if (subtasks.isEmpty()) return "[]"
+            return buildJsonArray {
+                for (st in subtasks) {
+                    addJsonObject {
+                        put("id", st.id)
+                        put("title", st.title)
+                        put("isCompleted", st.isCompleted)
+                        if (st.durationMinutes > 0) put("durationMinutes", st.durationMinutes)
+                        if (st.movedToDateEpochDay != null) put("movedToDateEpochDay", st.movedToDateEpochDay)
+                    }
+                }
+            }.toString()
+        }
+
+        private fun findMatchingTargetSchedule(
+            candidates: List<TaskItem>,
+            stableSeriesKey: String,
+            source: TaskItem
+        ): TaskItem? {
+            return candidates.firstOrNull { candidate ->
+                (stableSeriesKey.isNotBlank() && candidate.seriesKey == stableSeriesKey) ||
+                    (candidate.task.trim().equals(source.task.trim(), ignoreCase = true) &&
+                        candidate.startMinuteOfDay == source.startMinuteOfDay &&
+                        candidate.endMinuteOfDay == source.endMinuteOfDay)
+            }
+        }
+
+        fun planSingleSubtaskMove(
+            sourceSchedule: TaskItem,
+            subTaskId: String,
+            targetDate: LocalDate,
+            existingTargetSchedules: List<TaskItem>
+        ): ScheduleMovePlan? {
+            val targetSub = sourceSchedule.subtasks.find { it.id == subTaskId } ?: return null
+            if (targetSub.movedToDateEpochDay != null) return null
+
+            val targetEpochDay = targetDate.toEpochDay()
+            val stableKey = sourceSchedule.seriesKey.ifBlank { UUID.randomUUID().toString() }
+
+            val updatedSourceSubtasks = sourceSchedule.subtasks.map { sub ->
+                if (sub.id == subTaskId) {
+                    sub.copy(isCompleted = false, movedToDateEpochDay = targetEpochDay)
+                } else {
+                    sub
+                }
+            }
+            val sourceFullyDone = updatedSourceSubtasks.all { it.isResolved }
+            val updatedSource = sourceSchedule.copy(
+                seriesKey = stableKey,
+                subtasks = updatedSourceSubtasks,
+                isCompleted = sourceFullyDone
+            )
+
+            val movedChildCopy = SubTask(
+                id = UUID.randomUUID().toString(),
+                title = targetSub.title,
+                isCompleted = false,
+                durationMinutes = targetSub.durationMinutes,
+                movedToDateEpochDay = null
+            )
+
+            val matchedTarget = findMatchingTargetSchedule(existingTargetSchedules, stableKey, sourceSchedule)
+            return if (matchedTarget != null) {
+                ScheduleMovePlan(
+                    updatedSource = updatedSource,
+                    updatedExistingTarget = matchedTarget.copy(
+                        seriesKey = stableKey,
+                        isCompleted = false,
+                        movedToDateEpochDay = null,
+                        subtasks = matchedTarget.subtasks + movedChildCopy
+                    )
+                )
+            } else {
+                ScheduleMovePlan(
+                    updatedSource = updatedSource,
+                    newTargetToInsert = TaskItem(
+                        id = 0L,
+                        date = targetDate,
+                        task = sourceSchedule.task,
+                        isCompleted = false,
+                        targetMinutes = sourceSchedule.targetMinutes,
+                        estimatedMinutes = sourceSchedule.estimatedMinutes,
+                        priority = sourceSchedule.priority,
+                        subtasks = listOf(movedChildCopy),
+                        hasReminder = false,
+                        startMinuteOfDay = sourceSchedule.startMinuteOfDay,
+                        endMinuteOfDay = sourceSchedule.endMinuteOfDay,
+                        categoryLabel = sourceSchedule.categoryLabel,
+                        seriesKey = stableKey
+                    )
+                )
+            }
+        }
+
+        fun planScheduleContinuation(
+            sourceSchedule: TaskItem,
+            targetDate: LocalDate,
+            existingTargetSchedules: List<TaskItem>
+        ): ScheduleMovePlan? {
+            val targetEpochDay = targetDate.toEpochDay()
+            val stableKey = sourceSchedule.seriesKey.ifBlank { UUID.randomUUID().toString() }
+            val matchedTarget = findMatchingTargetSchedule(existingTargetSchedules, stableKey, sourceSchedule)
+
+            if (sourceSchedule.subtasks.isEmpty()) {
+                if (sourceSchedule.isEffectivelyDone) return null
+                val updatedSource = sourceSchedule.copy(
+                    seriesKey = stableKey,
+                    movedToDateEpochDay = targetEpochDay,
+                    isCompleted = true
+                )
+                return if (matchedTarget != null) {
+                    ScheduleMovePlan(updatedSource = updatedSource)
+                } else {
+                    ScheduleMovePlan(
+                        updatedSource = updatedSource,
+                        newTargetToInsert = TaskItem(
+                            id = 0L,
+                            date = targetDate,
+                            task = sourceSchedule.task,
+                            isCompleted = false,
+                            targetMinutes = sourceSchedule.targetMinutes,
+                            estimatedMinutes = sourceSchedule.estimatedMinutes,
+                            priority = sourceSchedule.priority,
+                            subtasks = emptyList(),
+                            hasReminder = false,
+                            startMinuteOfDay = sourceSchedule.startMinuteOfDay,
+                            endMinuteOfDay = sourceSchedule.endMinuteOfDay,
+                            categoryLabel = sourceSchedule.categoryLabel,
+                            seriesKey = stableKey
+                        )
+                    )
+                }
+            }
+
+            val unresolvedSubs = sourceSchedule.subtasks.filter { !it.isResolved }
+            if (unresolvedSubs.isEmpty()) return null
+
+            val updatedSourceSubtasks = sourceSchedule.subtasks.map { sub ->
+                if (!sub.isResolved) {
+                    sub.copy(isCompleted = false, movedToDateEpochDay = targetEpochDay)
+                } else {
+                    sub
+                }
+            }
+            val updatedSource = sourceSchedule.copy(
+                seriesKey = stableKey,
+                subtasks = updatedSourceSubtasks,
+                isCompleted = true
+            )
+            val movedCopies = unresolvedSubs.map { sub ->
+                SubTask(
+                    id = UUID.randomUUID().toString(),
+                    title = sub.title,
+                    isCompleted = false,
+                    durationMinutes = sub.durationMinutes,
+                    movedToDateEpochDay = null
+                )
+            }
+
+            return if (matchedTarget != null) {
+                ScheduleMovePlan(
+                    updatedSource = updatedSource,
+                    updatedExistingTarget = matchedTarget.copy(
+                        seriesKey = stableKey,
+                        isCompleted = false,
+                        movedToDateEpochDay = null,
+                        subtasks = matchedTarget.subtasks + movedCopies
+                    )
+                )
+            } else {
+                ScheduleMovePlan(
+                    updatedSource = updatedSource,
+                    newTargetToInsert = TaskItem(
+                        id = 0L,
+                        date = targetDate,
+                        task = sourceSchedule.task,
+                        isCompleted = false,
+                        targetMinutes = sourceSchedule.targetMinutes,
+                        estimatedMinutes = sourceSchedule.estimatedMinutes,
+                        priority = sourceSchedule.priority,
+                        subtasks = movedCopies,
+                        hasReminder = false,
+                        startMinuteOfDay = sourceSchedule.startMinuteOfDay,
+                        endMinuteOfDay = sourceSchedule.endMinuteOfDay,
+                        categoryLabel = sourceSchedule.categoryLabel,
+                        seriesKey = stableKey
+                    )
+                )
+            }
+        }
     }
 }
 

@@ -1,20 +1,24 @@
 package com.drnitz.youcan.widget
 
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.SystemClock
-import android.util.TypedValue
-import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
@@ -22,12 +26,13 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -40,15 +45,17 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import com.drnitz.youcan.MainActivity
 import com.drnitz.youcan.R
 import com.drnitz.youcan.YoucanApplication
+import com.drnitz.youcan.core.util.PermissionHelper
 import com.drnitz.youcan.data.local.entity.DailyPlanEntity
 import com.drnitz.youcan.data.local.entity.ExamCountdownEntity
+import com.drnitz.youcan.data.local.entity.StudyReminderEntity
 import com.drnitz.youcan.data.preferences.UserPreferences
 import com.drnitz.youcan.data.repository.SessionRepository
 import com.drnitz.youcan.data.repository.StreakRepository
@@ -56,19 +63,15 @@ import com.drnitz.youcan.data.repository.UsageRepository
 import com.drnitz.youcan.domain.model.Quote
 import com.drnitz.youcan.domain.model.QuoteProvider
 import com.drnitz.youcan.domain.model.StreakData
-import com.drnitz.youcan.domain.model.TimerSnapshot
-import com.drnitz.youcan.domain.model.TimerStatus
-import com.drnitz.youcan.service.timer.FocusTimerService
-import com.drnitz.youcan.service.timer.TimerStateManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
-import java.time.Instant
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 enum class WidgetComponent(val displayName: String) {
-    TIMER("Focus Timer"),
-    TASKS("Tasks & Reminders"),
+    TASKS("Tasks Checklist"),
+    REMINDERS("Study Reminders"),
     STREAK("Focus Streak"),
     COUNTDOWN("Nearest Countdown"),
     QUOTE("Motivational Quote"),
@@ -85,92 +88,172 @@ enum class WidgetLayoutMode(val displayName: String) {
 }
 
 enum class WidgetBackgroundTheme(val displayName: String, val colorHex: Long, val defaultAlpha: Float = 0.95f) {
-    FOREST("Deep Forest (Sage)", 0xFF161C19, 0.95f),
+    FOREST("Deep Forest (Sage)", 0xFF141A17, 0.95f),
     AMOLED("True Black AMOLED", 0xFF000000, 1.0f),
-    NAVY("Midnight Navy", 0xFF0E1626, 0.95f),
-    CHARCOAL("Dark Slate", 0xFF1E222A, 0.95f),
-    WARM_EARTH("Warm Espresso", 0xFF221C18, 0.95f),
-    FROSTED_GLASS("Frosted Glass", 0xFF202A26, 0.70f)
+    NAVY("Midnight Navy", 0xFF0D1524, 0.95f),
+    CHARCOAL("Dark Slate", 0xFF181B22, 0.95f),
+    WARM_EARTH("Warm Espresso", 0xFF1F1A17, 0.95f),
+    FROSTED_GLASS("Frosted Glass", 0xFF1E2824, 0.70f)
 }
 
 open class YoucanGlanceWidget(
-    private val defaultComp1: WidgetComponent = WidgetComponent.TIMER,
-    private val defaultComp2: WidgetComponent = WidgetComponent.COUNTDOWN,
+    private val defaultComp1: WidgetComponent = WidgetComponent.TASKS,
+    private val defaultComp2: WidgetComponent = WidgetComponent.STREAK,
     private val defaultLayoutMode: WidgetLayoutMode = WidgetLayoutMode.SINGLE,
     private val isPresetWidget: Boolean = false
 ) : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Exact
+    companion object {
+        private val COMPACT_SIZE = DpSize(120.dp, 110.dp)
+        private val WIDE_SIZE = DpSize(250.dp, 110.dp)
+        private val EXPANDED_SIZE = DpSize(250.dp, 200.dp)
+    }
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(COMPACT_SIZE, WIDE_SIZE, EXPANDED_SIZE)
+    )
+
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun onDelete(context: Context, glanceId: GlanceId) {
+        super.onDelete(context, glanceId)
+        val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }.getOrDefault(-1)
+        if (appWidgetId > 0) {
+            WidgetUpdateHelper.cleanupWidgetPrefs(context, intArrayOf(appWidgetId))
+        }
+    }
+
+    private data class LoadedWidgetState(
+        val layoutMode: WidgetLayoutMode,
+        val comp1: WidgetComponent,
+        val comp2: WidgetComponent,
+        val theme: WidgetBackgroundTheme,
+        val transparency: Float,
+        val dataBundle: WidgetDataBundle
+    )
+
+    private suspend fun loadWidgetState(context: Context, id: GlanceId): LoadedWidgetState = withContext(Dispatchers.IO) {
         val sp = context.getSharedPreferences("youcan_widget_prefs", Context.MODE_PRIVATE)
         val glanceKey = id.toString()
         val appWidgetId = try {
             GlanceAppWidgetManager(context).getAppWidgetId(id)
-        } catch (_: Exception) { -1 }
+        } catch (_: Exception) {
+            -1
+        }
+        val validWidgetId = appWidgetId > 0
 
-        val globalMode = if (!isPresetWidget) sp.getString("widget_layout_mode", null) else null
-        val modeName = sp.getString("widget_${appWidgetId}_layout_mode", null)
-            ?: sp.getString("widget_${glanceKey}_layout_mode", null)
-            ?: globalMode
-            ?: defaultLayoutMode.name
-        val layoutMode = try { WidgetLayoutMode.valueOf(modeName) } catch (_: Exception) { defaultLayoutMode }
+        val layoutMode = if (isPresetWidget) {
+            defaultLayoutMode
+        } else {
+            val globalMode = sp.getString("widget_layout_mode", null)
+            val modeName = (if (validWidgetId) sp.getString("widget_${appWidgetId}_layout_mode", null) else null)
+                ?: sp.getString("widget_${glanceKey}_layout_mode", null)
+                ?: globalMode
+                ?: defaultLayoutMode.name
+            runCatching { WidgetLayoutMode.valueOf(modeName) }.getOrDefault(defaultLayoutMode)
+        }
 
-        val globalComp1 = if (!isPresetWidget) (sp.getString("widget_comp1", null) ?: sp.getString("widget_type", null)) else null
-        val comp1Name = sp.getString("widget_${appWidgetId}_comp1", null)
-            ?: sp.getString("widget_${glanceKey}_comp1", null)
-            ?: globalComp1
-            ?: defaultComp1.name
-        val comp1 = try { WidgetComponent.valueOf(comp1Name) } catch (_: Exception) { defaultComp1 }
+        val comp1 = if (isPresetWidget) {
+            defaultComp1
+        } else {
+            val globalComp1 = sp.getString("widget_comp1", null) ?: sp.getString("widget_type", null)
+            val comp1Name = (if (validWidgetId) sp.getString("widget_${appWidgetId}_comp1", null) else null)
+                ?: sp.getString("widget_${glanceKey}_comp1", null)
+                ?: globalComp1
+                ?: defaultComp1.name
+            runCatching { WidgetComponent.valueOf(comp1Name) }.getOrDefault(defaultComp1)
+        }
 
-        val globalComp2 = if (!isPresetWidget) sp.getString("widget_comp2", null) else null
-        val comp2Name = sp.getString("widget_${appWidgetId}_comp2", null)
-            ?: sp.getString("widget_${glanceKey}_comp2", null)
-            ?: globalComp2
-            ?: defaultComp2.name
-        val comp2 = try { WidgetComponent.valueOf(comp2Name) } catch (_: Exception) { defaultComp2 }
+        val comp2 = if (isPresetWidget) {
+            defaultComp2
+        } else {
+            val globalComp2 = sp.getString("widget_comp2", null)
+            val comp2Name = (if (validWidgetId) sp.getString("widget_${appWidgetId}_comp2", null) else null)
+                ?: sp.getString("widget_${glanceKey}_comp2", null)
+                ?: globalComp2
+                ?: defaultComp2.name
+            runCatching { WidgetComponent.valueOf(comp2Name) }.getOrDefault(defaultComp2)
+        }
 
-        val themeName = sp.getString("widget_${appWidgetId}_theme", null)
+        val themeName = (if (validWidgetId) sp.getString("widget_${appWidgetId}_theme", null) else null)
             ?: sp.getString("widget_${glanceKey}_theme", null)
             ?: sp.getString("widget_theme", null)
             ?: if (sp.getBoolean("widget_amoled", false)) WidgetBackgroundTheme.AMOLED.name else WidgetBackgroundTheme.FOREST.name
-        val theme = try { WidgetBackgroundTheme.valueOf(themeName) } catch (_: Exception) { WidgetBackgroundTheme.FOREST }
+        val theme = runCatching { WidgetBackgroundTheme.valueOf(themeName) }.getOrDefault(WidgetBackgroundTheme.FOREST)
 
         val transparency = when {
-            sp.contains("widget_${appWidgetId}_transparency") -> sp.getFloat("widget_${appWidgetId}_transparency", theme.defaultAlpha)
-            sp.contains("widget_${glanceKey}_transparency") -> sp.getFloat("widget_${glanceKey}_transparency", theme.defaultAlpha)
-            sp.contains("widget_transparency") -> sp.getFloat("widget_transparency", theme.defaultAlpha)
+            validWidgetId && sp.contains("widget_${appWidgetId}_transparency") ->
+                sp.getFloat("widget_${appWidgetId}_transparency", theme.defaultAlpha)
+            sp.contains("widget_${glanceKey}_transparency") ->
+                sp.getFloat("widget_${glanceKey}_transparency", theme.defaultAlpha)
+            sp.contains("widget_transparency") ->
+                sp.getFloat("widget_transparency", theme.defaultAlpha)
             else -> theme.defaultAlpha
-        }.coerceIn(0.20f, 1.0f)
+        }.coerceIn(0.25f, 1.0f)
 
         val activeComponents = when (layoutMode) {
             WidgetLayoutMode.SINGLE -> setOf(comp1)
             else -> setOf(comp1, comp2)
         }
 
-        // Load real dynamic data from Room & System selectively based on active components
         val app = context.applicationContext as? YoucanApplication
         val db = app?.database
         val userPrefs = app?.preferences?.userPreferencesFlow?.firstOrNull() ?: UserPreferences()
-        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
         val nowMillis = System.currentTimeMillis()
 
-        // 1. Live Timer Snapshot
-        val timerSnapshot = TimerStateManager.getSnapshot(context)
-
-        // 2. Active Countdowns
+        // 1. Active Countdowns (with active roadmap phase & earned stars)
         val upcomingCountdowns = if (activeComponents.contains(WidgetComponent.COUNTDOWN)) {
             try {
                 db?.countdownDao()?.getAllUpcomingCountdownsSync(nowMillis) ?: emptyList()
-            } catch (_: Exception) { emptyList() }
-        } else emptyList()
-        val countdownIndex = sp.getInt("countdown_index_$glanceKey", 0)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        val countdownIndex = WidgetHelpers.resolveCountdownIndex(sp, appWidgetId, glanceKey, upcomingCountdowns.size)
         val nearestCountdown = if (upcomingCountdowns.isNotEmpty()) {
-            upcomingCountdowns[((countdownIndex % upcomingCountdowns.size) + upcomingCountdowns.size) % upcomingCountdowns.size]
-        } else null
+            upcomingCountdowns[countdownIndex]
+        } else {
+            null
+        }
         val upcomingCountdownsCount = upcomingCountdowns.size
+        val (nearestPhaseSummary, nearestStarsCount) = if (nearestCountdown != null && db != null) {
+            runCatching {
+                val phaseEntities = db.countdownDao().getPhasesForCountdownSync(nearestCountdown.id)
+                val starEntities = db.countdownDao().getDailyStarsForCountdownSync(nearestCountdown.id)
+                val starsCount = starEntities.count { it.earnedStar }
+                val activePhase = if (phaseEntities.isNotEmpty()) {
+                    val items = phaseEntities.map { p ->
+                        com.drnitz.youcan.domain.model.CountdownPhaseItem(
+                            id = p.id,
+                            countdownId = p.countdownId,
+                            orderIndex = p.orderIndex,
+                            title = p.title,
+                            durationDays = p.durationDays,
+                            colorHex = p.colorHex
+                        )
+                    }
+                    com.drnitz.youcan.domain.model.CountdownRoadmapEngine.resolveActivePhase(
+                        startEpochMillis = nearestCountdown.startEpochMillis,
+                        targetEpochMillis = nearestCountdown.targetEpochMillis,
+                        phases = items,
+                        today = today,
+                        zoneId = zone
+                    )
+                } else null
+                val summary = if (activePhase != null) {
+                    "${activePhase.phase.title} (${activePhase.dayInPhase}/${activePhase.phase.durationDays})"
+                } else ""
+                summary to starsCount
+            }.getOrDefault("" to 0)
+        } else {
+            "" to 0
+        }
 
-        // 3. Focus Streak Data
+        // 2. Focus Streak Data
         val streakData = if (activeComponents.contains(WidgetComponent.STREAK) && db != null) {
             try {
                 val sessions = db.sessionDao().getAllSessionsSync()
@@ -178,196 +261,308 @@ open class YoucanGlanceWidget(
                 StreakRepository(db.sessionDao(), db.streakFreezeDao()).calculateStreak(
                     sessions = sessions,
                     freezes = freezes,
-                    dailyGoalMinutes = userPrefs.dailyStudyGoalMinutes
+                    dailyGoalMinutes = userPrefs.dailyStudyGoalMinutes,
+                    zoneId = zone,
+                    today = today
                 )
-            } catch (_: Exception) { StreakData() }
-        } else StreakData()
+            } catch (_: Exception) {
+                StreakData()
+            }
+        } else {
+            StreakData()
+        }
 
-        // 4. Today's Tasks
+        // 3. Today's Tasks (prioritizing pending tasks first)
         val todayTasks = if (activeComponents.contains(WidgetComponent.TASKS)) {
             try {
-                db?.dailyPlanDao()?.getPlansForDaySync(today.toEpochDay()) ?: emptyList()
-            } catch (_: Exception) { emptyList() }
-        } else emptyList()
-
-        // 5. Quote
-        val quote = if (activeComponents.contains(WidgetComponent.QUOTE)) {
-            val defaultQuoteIndex = ((today.toEpochDay() % QuoteProvider.quotes.size).toInt() + QuoteProvider.quotes.size) % QuoteProvider.quotes.size
-            val quoteIndex = when {
-                sp.contains("quote_index_$appWidgetId") -> sp.getInt("quote_index_$appWidgetId", defaultQuoteIndex)
-                sp.contains("quote_index_$glanceKey") -> sp.getInt("quote_index_$glanceKey", defaultQuoteIndex)
-                sp.contains("quote_index_global") -> sp.getInt("quote_index_global", defaultQuoteIndex)
-                else -> defaultQuoteIndex
+                WidgetHelpers.prioritizeTasksForWidget(
+                    db?.dailyPlanDao()?.getPlansForDaySync(today.toEpochDay()) ?: emptyList()
+                )
+            } catch (_: Exception) {
+                emptyList()
             }
-            QuoteProvider.getQuoteByIndex(quoteIndex)
-        } else QuoteProvider.quotes[0]
+        } else {
+            emptyList()
+        }
+
+        // 4. Study Reminders (prioritizing active reminders first)
+        val remindersList = if (activeComponents.contains(WidgetComponent.REMINDERS)) {
+            try {
+                WidgetHelpers.prioritizeRemindersForWidget(
+                    db?.reminderDao()?.getAllRemindersSync() ?: emptyList()
+                )
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+        // 5. Quote (shared category + active mantras + synced index with app)
+        val quote = if (activeComponents.contains(WidgetComponent.QUOTE)) {
+            val activeMantras = runCatching {
+                db?.userMantraDao()?.getAllMantrasSync()?.filter { it.isActive } ?: emptyList()
+            }.getOrDefault(emptyList())
+            val pool = WidgetHelpers.buildQuotePool(userPrefs.quoteCategory, activeMantras)
+            val quoteIndex = WidgetHelpers.resolveSyncedQuoteIndex(
+                sp = sp,
+                category = userPrefs.quoteCategory,
+                totalQuotes = pool.size,
+                today = today
+            )
+            pool.getOrElse(quoteIndex) { QuoteProvider.getQuoteForDate(today, userPrefs.quoteCategory) }
+        } else {
+            QuoteProvider.quotes[0]
+        }
 
         // 6. Weekly Analytics
         val (weekTotalMinutes, weekCompletedCount) = if (activeComponents.contains(WidgetComponent.ANALYTICS)) {
-            val zone = ZoneId.systemDefault()
-            val startOfWeekMillis = today.minusDays(today.dayOfWeek.value.toLong() - 1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val startOfWeekMillis = today.minusDays(today.dayOfWeek.value.toLong() - 1)
+                .atStartOfDay(zone).toInstant().toEpochMilli()
             val weekSessions = try {
                 db?.sessionDao()?.getSessionsBetweenSync(startOfWeekMillis, nowMillis) ?: emptyList()
-            } catch (_: Exception) { emptyList() }
+            } catch (_: Exception) {
+                emptyList()
+            }
             (weekSessions.sumOf { it.durationSeconds } / 60) to weekSessions.count { it.isCompleted }
-        } else (0 to 0)
+        } else {
+            (0 to 0)
+        }
 
         // 7. Usage Info
-        val usageSummary = if (activeComponents.contains(WidgetComponent.USAGE) && db != null) {
+        val hasUsagePermission = if (activeComponents.contains(WidgetComponent.USAGE)) {
+            PermissionHelper.hasUsageStatsPermission(context)
+        } else {
+            true
+        }
+        val usageSummary = if (activeComponents.contains(WidgetComponent.USAGE) && db != null && hasUsagePermission) {
             try {
-                val usageList = UsageRepository(context, db.distractingAppDao(), SessionRepository(db.sessionDao())).getUsageForDay(today)
+                val usageList = UsageRepository(context, db.distractingAppDao(), SessionRepository(db.sessionDao()))
+                    .getUsageForDay(today)
                 val totalMins = usageList.sumOf { it.totalTimeMillis } / 60_000
                 val topDistracting = usageList.firstOrNull { it.isDistracting }?.appName ?: ""
                 totalMins to topDistracting
-            } catch (_: Exception) { 0L to "" }
-        } else (0L to "")
+            } catch (_: Exception) {
+                0L to ""
+            }
+        } else {
+            (0L to "")
+        }
+
+        val primarySage = Color(0xFF83C5A8)
+        val textLight = Color(0xFFF8FAFC)
+        val textMuted = Color(0xFFB3BEB7)
+        val syncStatusLabel = WidgetHelpers.formatSyncStatusLabel(sp, zone)
+
+        LoadedWidgetState(
+            layoutMode = layoutMode,
+            comp1 = comp1,
+            comp2 = comp2,
+            theme = theme,
+            transparency = transparency,
+            dataBundle = WidgetDataBundle(
+                glanceKey = glanceKey,
+                appWidgetId = appWidgetId,
+                today = today,
+                nowMillis = nowMillis,
+                zoneId = zone,
+                nearestCountdown = nearestCountdown,
+                upcomingCountdownsCount = upcomingCountdownsCount,
+                nearestCountdownPhaseSummary = nearestPhaseSummary,
+                nearestCountdownStars = nearestStarsCount,
+                streakData = streakData,
+                todayTasks = todayTasks,
+                remindersList = remindersList,
+                quote = quote,
+                weekTotalMinutes = weekTotalMinutes,
+                weekCompletedCount = weekCompletedCount,
+                hasUsagePermission = hasUsagePermission,
+                usageTotalMins = usageSummary.first,
+                topDistractingApp = usageSummary.second,
+                syncStatusLabel = syncStatusLabel,
+                primary = primarySage,
+                textLight = textLight,
+                textMuted = textMuted
+            )
+        )
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val initialState = loadWidgetState(context, id)
 
         provideContent {
-            val size = LocalSize.current
-            val isWide = size.width >= 250.dp
-            val isTall = size.height >= 150.dp
+            val prefs = currentState<Preferences>()
+            val syncTick = prefs[WidgetUpdateHelper.SYNC_TICK_KEY] ?: 0L
+            var currentWidgetState by remember { mutableStateOf(initialState) }
+            var lastLoadedTick by remember { mutableLongStateOf(syncTick) }
 
-            val baseColor = Color(theme.colorHex)
-            val bgColor = baseColor.copy(alpha = transparency)
-            val primarySage = Color(0xFF7EB09B)
-            val textLight = Color(0xFFF1F3F0)
-            val textMuted = Color(0xFFA6B0A9)
+            LaunchedEffect(syncTick) {
+                if (syncTick != lastLoadedTick) {
+                    currentWidgetState = loadWidgetState(context, id)
+                    lastLoadedTick = syncTick
+                }
+            }
+
+            val size = LocalSize.current
+            val isWide = size.width >= 240.dp
+            val isTall = size.height >= 160.dp
+
+            val bgColor = Color(currentWidgetState.theme.colorHex).copy(alpha = currentWidgetState.transparency)
+            val dataBundle = currentWidgetState.dataBundle
+            val layoutMode = currentWidgetState.layoutMode
+            val comp1 = currentWidgetState.comp1
+            val comp2 = currentWidgetState.comp2
 
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(20.dp)
-                    .background(bgColor)
-                    .padding(12.dp)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .padding(1.dp)
             ) {
-                when (layoutMode) {
-                    WidgetLayoutMode.SINGLE -> {
-                        RenderComponent(
-                            component = comp1,
-                            glanceKey = glanceKey,
-                            timerSnapshot = timerSnapshot,
-                            nearestCountdown = nearestCountdown,
-                            upcomingCountdownsCount = upcomingCountdownsCount,
-                            streakData = streakData,
-                            todayTasks = todayTasks,
-                            quote = quote,
-                            weekTotalMinutes = weekTotalMinutes,
-                            weekCompletedCount = weekCompletedCount,
-                            usageTotalMins = usageSummary.first,
-                            topDistractingApp = usageSummary.second,
-                            primary = primarySage,
-                            textLight = textLight,
-                            textMuted = textMuted,
-                            isCompact = false,
-                            isWide = isWide,
-                            isTall = isTall
-                        )
-                    }
-                    WidgetLayoutMode.COMBO_HORIZONTAL -> {
-                        Row(
-                            modifier = GlanceModifier.fillMaxSize(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-                                RenderComponent(
-                                    component = comp1,
-                                    glanceKey = glanceKey,
-                                    timerSnapshot = timerSnapshot,
-                                    nearestCountdown = nearestCountdown,
-                                    upcomingCountdownsCount = upcomingCountdownsCount,
-                                    streakData = streakData,
-                                    todayTasks = todayTasks,
-                                    quote = quote,
-                                    weekTotalMinutes = weekTotalMinutes,
-                                    weekCompletedCount = weekCompletedCount,
-                                    usageTotalMins = usageSummary.first,
-                                    topDistractingApp = usageSummary.second,
-                                    primary = primarySage,
-                                    textLight = textLight,
-                                    textMuted = textMuted,
-                                    isCompact = true,
-                                    isWide = false,
-                                    isTall = isTall
-                                )
-                            }
-                            Spacer(modifier = GlanceModifier.width(10.dp))
-                            Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-                                RenderComponent(
-                                    component = comp2,
-                                    glanceKey = glanceKey,
-                                    timerSnapshot = timerSnapshot,
-                                    nearestCountdown = nearestCountdown,
-                                    upcomingCountdownsCount = upcomingCountdownsCount,
-                                    streakData = streakData,
-                                    todayTasks = todayTasks,
-                                    quote = quote,
-                                    weekTotalMinutes = weekTotalMinutes,
-                                    weekCompletedCount = weekCompletedCount,
-                                    usageTotalMins = usageSummary.first,
-                                    topDistractingApp = usageSummary.second,
-                                    primary = primarySage,
-                                    textLight = textLight,
-                                    textMuted = textMuted,
-                                    isCompact = true,
-                                    isWide = false,
-                                    isTall = isTall
-                                )
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .cornerRadius(19.dp)
+                        .background(bgColor)
+                        .padding(12.dp)
+                ) {
+                    when (layoutMode) {
+                        WidgetLayoutMode.SINGLE -> {
+                            RenderComponent(
+                                component = comp1,
+                                data = dataBundle,
+                                isCompact = false,
+                                isWide = isWide,
+                                isTall = isTall
+                            )
+                        }
+                        WidgetLayoutMode.COMBO_HORIZONTAL -> {
+                            Row(
+                                modifier = GlanceModifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+                                    RenderComponent(
+                                        component = comp1,
+                                        data = dataBundle,
+                                        isCompact = true,
+                                        isWide = false,
+                                        isTall = isTall
+                                    )
+                                }
+                                Spacer(modifier = GlanceModifier.width(8.dp))
+                                Box(
+                                    modifier = GlanceModifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                ) {}
+                                Spacer(modifier = GlanceModifier.width(8.dp))
+                                Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+                                    RenderComponent(
+                                        component = comp2,
+                                        data = dataBundle,
+                                        isCompact = true,
+                                        isWide = false,
+                                        isTall = isTall
+                                    )
+                                }
                             }
                         }
-                    }
-                    WidgetLayoutMode.COMBO_VERTICAL -> {
-                        Column(
-                            modifier = GlanceModifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
-                                RenderComponent(
-                                    component = comp1,
-                                    glanceKey = glanceKey,
-                                    timerSnapshot = timerSnapshot,
-                                    nearestCountdown = nearestCountdown,
-                                    upcomingCountdownsCount = upcomingCountdownsCount,
-                                    streakData = streakData,
-                                    todayTasks = todayTasks,
-                                    quote = quote,
-                                    weekTotalMinutes = weekTotalMinutes,
-                                    weekCompletedCount = weekCompletedCount,
-                                    usageTotalMins = usageSummary.first,
-                                    topDistractingApp = usageSummary.second,
-                                    primary = primarySage,
-                                    textLight = textLight,
-                                    textMuted = textMuted,
-                                    isCompact = true,
-                                    isWide = isWide,
-                                    isTall = false
-                                )
-                            }
-                            Spacer(modifier = GlanceModifier.height(8.dp))
-                            Box(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
-                                RenderComponent(
-                                    component = comp2,
-                                    glanceKey = glanceKey,
-                                    timerSnapshot = timerSnapshot,
-                                    nearestCountdown = nearestCountdown,
-                                    upcomingCountdownsCount = upcomingCountdownsCount,
-                                    streakData = streakData,
-                                    todayTasks = todayTasks,
-                                    quote = quote,
-                                    weekTotalMinutes = weekTotalMinutes,
-                                    weekCompletedCount = weekCompletedCount,
-                                    usageTotalMins = usageSummary.first,
-                                    topDistractingApp = usageSummary.second,
-                                    primary = primarySage,
-                                    textLight = textLight,
-                                    textMuted = textMuted,
-                                    isCompact = true,
-                                    isWide = isWide,
-                                    isTall = false
-                                )
+                        WidgetLayoutMode.COMBO_VERTICAL -> {
+                            Column(
+                                modifier = GlanceModifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
+                                    RenderComponent(
+                                        component = comp1,
+                                        data = dataBundle,
+                                        isCompact = true,
+                                        isWide = isWide,
+                                        isTall = false
+                                    )
+                                }
+                                Spacer(modifier = GlanceModifier.height(6.dp))
+                                Box(
+                                    modifier = GlanceModifier
+                                        .height(1.dp)
+                                        .fillMaxWidth()
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                ) {}
+                                Spacer(modifier = GlanceModifier.height(6.dp))
+                                Box(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
+                                    RenderComponent(
+                                        component = comp2,
+                                        data = dataBundle,
+                                        isCompact = true,
+                                        isWide = isWide,
+                                        isTall = false
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private data class WidgetDataBundle(
+        val glanceKey: String,
+        val appWidgetId: Int,
+        val today: LocalDate,
+        val nowMillis: Long,
+        val zoneId: ZoneId,
+        val nearestCountdown: ExamCountdownEntity?,
+        val upcomingCountdownsCount: Int,
+        val nearestCountdownPhaseSummary: String = "",
+        val nearestCountdownStars: Int = 0,
+        val streakData: StreakData,
+        val todayTasks: List<DailyPlanEntity>,
+        val remindersList: List<StudyReminderEntity>,
+        val quote: Quote,
+        val weekTotalMinutes: Int,
+        val weekCompletedCount: Int,
+        val hasUsagePermission: Boolean,
+        val usageTotalMins: Long,
+        val topDistractingApp: String,
+        val syncStatusLabel: String = "● SYNCED",
+        val primary: Color,
+        val textLight: Color,
+        val textMuted: Color
+    )
+
+    @Composable
+    private fun WidgetRefreshButton(
+        tintColor: Color,
+        compact: Boolean = false
+    ) {
+        val buttonSize = if (compact) 21.dp else 23.dp
+        val iconSize = if (compact) 11.dp else 12.dp
+        Box(
+            modifier = GlanceModifier
+                .size(buttonSize)
+                .cornerRadius(99.dp)
+                .background(Color.White.copy(alpha = 0.16f))
+                .padding(1.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(99.dp)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(actionRunCallback<RefreshAllWidgetsActionCallback>()),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_widget_refresh),
+                    contentDescription = "Refresh Widget",
+                    modifier = GlanceModifier.size(iconSize),
+                    colorFilter = ColorFilter.tint(ColorProvider(tintColor.copy(alpha = 0.92f)))
+                )
             }
         }
     }
@@ -375,467 +570,56 @@ open class YoucanGlanceWidget(
     @Composable
     private fun RenderComponent(
         component: WidgetComponent,
-        glanceKey: String,
-        timerSnapshot: TimerSnapshot,
-        nearestCountdown: ExamCountdownEntity?,
-        upcomingCountdownsCount: Int = 0,
-        streakData: StreakData,
-        todayTasks: List<DailyPlanEntity>,
-        quote: Quote,
-        weekTotalMinutes: Int,
-        weekCompletedCount: Int,
-        usageTotalMins: Long,
-        topDistractingApp: String,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
+        data: WidgetDataBundle,
         isCompact: Boolean,
-        isWide: Boolean = false,
-        isTall: Boolean = false
+        isWide: Boolean,
+        isTall: Boolean
     ) {
         when (component) {
-            WidgetComponent.TIMER -> TimerWidgetContent(
-                snapshot = timerSnapshot,
-                primary = primary,
-                textLight = textLight,
-                textMuted = textMuted,
-                isCompact = isCompact,
-                isWide = isWide
-            )
-            WidgetComponent.TASKS -> TasksWidgetContent(
-                tasks = todayTasks,
-                primary = primary,
-                textLight = textLight,
-                textMuted = textMuted,
-                isCompact = isCompact,
-                isWide = isWide,
-                isTall = isTall
-            )
-            WidgetComponent.COUNTDOWN -> CountdownWidgetContent(
-                countdown = nearestCountdown,
-                glanceKey = glanceKey,
-                upcomingCount = upcomingCountdownsCount,
-                primary = primary,
-                textLight = textLight,
-                textMuted = textMuted,
-                isCompact = isCompact,
-                isWide = isWide
-            )
-            WidgetComponent.STREAK -> StreakWidgetContent(
-                streakData = streakData,
-                primary = primary,
-                textLight = textLight,
-                textMuted = textMuted,
-                isCompact = isCompact,
-                isWide = isWide
-            )
-            WidgetComponent.QUOTE -> QuoteWidgetContent(
-                quote = quote,
-                glanceKey = glanceKey,
-                primary = primary,
-                textLight = textLight,
-                textMuted = textMuted,
-                isCompact = isCompact
-            )
-            WidgetComponent.USAGE -> UsageWidgetContent(
-                totalMins = usageTotalMins,
-                topDistractingApp = topDistractingApp,
-                primary = primary,
-                textLight = textLight,
-                textMuted = textMuted,
-                isCompact = isCompact,
-                isWide = isWide
-            )
-            WidgetComponent.ANALYTICS -> AnalyticsWidgetContent(
-                weekTotalMinutes = weekTotalMinutes,
-                weekCompletedCount = weekCompletedCount,
-                primary = primary,
-                textLight = textLight,
-                textMuted = textMuted,
-                isCompact = isCompact,
-                isWide = isWide
-            )
+            WidgetComponent.TASKS -> TasksWidgetContent(data, isCompact, isWide, isTall)
+            WidgetComponent.REMINDERS -> RemindersWidgetContent(data, isCompact, isWide, isTall)
+            WidgetComponent.COUNTDOWN -> CountdownWidgetContent(data, isCompact, isWide)
+            WidgetComponent.STREAK -> StreakWidgetContent(data, isCompact, isWide)
+            WidgetComponent.QUOTE -> QuoteWidgetContent(data, isCompact)
+            WidgetComponent.USAGE -> UsageWidgetContent(data, isCompact, isWide)
+            WidgetComponent.ANALYTICS -> AnalyticsWidgetContent(data, isCompact, isWide)
         }
     }
 
     @Composable
-    private fun TimerWidgetContent(
-        snapshot: TimerSnapshot,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
-        isCompact: Boolean,
-        isWide: Boolean = false
+    private fun AnimatedStatusHeaderPill(
+        primaryLabel: String,
+        secondaryLabel: String
     ) {
-        val mins = snapshot.remainingSeconds / 60
-        val secs = snapshot.remainingSeconds % 60
-        val timeStr = String.format("%02d:%02d", mins, secs)
-
-        val statusText = when (snapshot.status) {
-            TimerStatus.RUNNING -> "In Focus"
-            TimerStatus.PAUSED -> "Paused"
-            else -> "Ready"
+        val ctx = LocalContext.current
+        val rv = RemoteViews(ctx.packageName, R.layout.widget_live_status_flipper).apply {
+            setTextViewText(R.id.widget_flip_primary, primaryLabel)
+            setTextViewText(R.id.widget_flip_secondary, secondaryLabel)
         }
-
-        if (isWide && !isCompact) {
-            // Responsive Wide 4x2 / 3x2 layout
-            Row(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxHeight()
-                        .clickable(openAppAction("youcan://timer")),
-                    horizontalAlignment = Alignment.Start,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${snapshot.phase.displayName} • ${snapshot.subject}",
-                        style = TextStyle(
-                            color = ColorProvider(primary),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        maxLines = 1
-                    )
-                    Spacer(modifier = GlanceModifier.height(2.dp))
-                    LiveTimerDisplay(
-                        snapshot = snapshot,
-                        fontSizeSp = 36f,
-                        textColor = textLight
-                    )
-                    Spacer(modifier = GlanceModifier.height(2.dp))
-                    Text(
-                        text = "$statusText • Cycle ${snapshot.currentCycle}/${snapshot.totalCycles}",
-                        style = TextStyle(
-                            color = ColorProvider(textMuted),
-                            fontSize = 11.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-
-                Spacer(modifier = GlanceModifier.width(16.dp))
-
-                Column(
-                    modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TimerActionButtons(
-                        snapshot = snapshot,
-                        primary = primary,
-                        isCompact = false
-                    )
-                }
-            }
-        } else {
-            // Standard / Compact layout
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .clickable(openAppAction("youcan://timer")),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "${snapshot.phase.displayName} • ${snapshot.subject}",
-                        style = TextStyle(
-                            color = ColorProvider(primary),
-                            fontSize = if (isCompact) 11.sp else 12.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        maxLines = 1
-                    )
-
-                    Spacer(modifier = GlanceModifier.height(2.dp))
-
-                    LiveTimerDisplay(
-                        snapshot = snapshot,
-                        fontSizeSp = if (isCompact) 24f else 32f,
-                        textColor = textLight
-                    )
-
-                    Spacer(modifier = GlanceModifier.height(2.dp))
-
-                    Text(
-                        text = "$statusText (Cycle ${snapshot.currentCycle}/${snapshot.totalCycles})",
-                        style = TextStyle(
-                            color = ColorProvider(textMuted),
-                            fontSize = if (isCompact) 10.sp else 11.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-
-                Spacer(modifier = GlanceModifier.height(6.dp))
-
-                TimerActionButtons(
-                    snapshot = snapshot,
-                    primary = primary,
-                    isCompact = isCompact
-                )
-            }
-        }
-    }
-
-    @Composable
-    private fun LiveTimerDisplay(
-        snapshot: TimerSnapshot,
-        fontSizeSp: Float,
-        textColor: Color
-    ) {
-        val context = LocalContext.current
-        val rv = RemoteViews(context.packageName, R.layout.widget_live_timer)
-        val textColorInt = textColor.toArgb()
-
-        val mins = snapshot.remainingSeconds / 60
-        val secs = snapshot.remainingSeconds % 60
-        val timeStr = if (mins >= 60) {
-            String.format("%02d:%02d:%02d", mins / 60, mins % 60, secs)
-        } else {
-            String.format("%02d:%02d", mins, secs)
-        }
-
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = Uri.parse("youcan://timer")
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pi = PendingIntent.getActivity(
-            context,
-            0,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        rv.setOnClickPendingIntent(R.id.widget_chronometer, pi)
-        rv.setOnClickPendingIntent(R.id.widget_timer_text, pi)
-
-        val nowRealtime = SystemClock.elapsedRealtime()
-        val hasValidTarget = snapshot.targetEndRealtime > nowRealtime
-        val isRunning = snapshot.status == TimerStatus.RUNNING && (hasValidTarget || (snapshot.targetEndRealtime == 0L && snapshot.remainingSeconds > 0))
-
-        if (isRunning) {
-            val baseTime = if (hasValidTarget) {
-                snapshot.targetEndRealtime
-            } else {
-                nowRealtime + (snapshot.remainingSeconds * 1000L)
-            }
-            rv.setViewVisibility(R.id.widget_chronometer, View.VISIBLE)
-            rv.setViewVisibility(R.id.widget_timer_text, View.GONE)
-            rv.setChronometerCountDown(R.id.widget_chronometer, true)
-            rv.setChronometer(R.id.widget_chronometer, baseTime, null, true)
-            rv.setTextViewTextSize(R.id.widget_chronometer, TypedValue.COMPLEX_UNIT_SP, fontSizeSp)
-            rv.setTextColor(R.id.widget_chronometer, textColorInt)
-        } else {
-            rv.setViewVisibility(R.id.widget_chronometer, View.GONE)
-            rv.setViewVisibility(R.id.widget_timer_text, View.VISIBLE)
-            rv.setChronometer(R.id.widget_chronometer, 0L, null, false)
-            rv.setTextViewText(R.id.widget_timer_text, timeStr)
-            rv.setTextViewTextSize(R.id.widget_timer_text, TypedValue.COMPLEX_UNIT_SP, fontSizeSp)
-            rv.setTextColor(R.id.widget_timer_text, textColorInt)
-        }
-
-        AndroidRemoteViews(remoteViews = rv, modifier = GlanceModifier)
-    }
-
-    @Composable
-    private fun TimerActionButtons(
-        snapshot: TimerSnapshot,
-        primary: Color,
-        isCompact: Boolean
-    ) {
-        Row(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            when (snapshot.status) {
-                TimerStatus.RUNNING -> {
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(10.dp)
-                            .background(Color(0xFFE0A96D))
-                            .clickable(actionRunCallback<TimerPauseActionCallback>())
-                            .padding(horizontal = if (isCompact) 10.dp else 14.dp, vertical = if (isCompact) 8.dp else 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Pause",
-                            style = TextStyle(
-                                color = ColorProvider(Color.Black),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(10.dp)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable(actionRunCallback<TimerAddMinutesActionCallback>())
-                            .padding(horizontal = if (isCompact) 8.dp else 12.dp, vertical = if (isCompact) 8.dp else 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "+5m",
-                            style = TextStyle(
-                                color = ColorProvider(Color.White),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(10.dp)
-                            .background(Color(0xFFE57373))
-                            .clickable(actionRunCallback<TimerStopActionCallback>())
-                            .padding(horizontal = if (isCompact) 10.dp else 14.dp, vertical = if (isCompact) 8.dp else 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Stop",
-                            style = TextStyle(
-                                color = ColorProvider(Color.White),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                }
-                TimerStatus.PAUSED -> {
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(10.dp)
-                            .background(primary)
-                            .clickable(actionRunCallback<TimerResumeActionCallback>())
-                            .padding(horizontal = if (isCompact) 10.dp else 14.dp, vertical = if (isCompact) 8.dp else 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Resume",
-                            style = TextStyle(
-                                color = ColorProvider(Color.Black),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(10.dp)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable(actionRunCallback<TimerAddMinutesActionCallback>())
-                            .padding(horizontal = if (isCompact) 8.dp else 12.dp, vertical = if (isCompact) 8.dp else 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "+5m",
-                            style = TextStyle(
-                                color = ColorProvider(Color.White),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(10.dp)
-                            .background(Color(0xFFE57373))
-                            .clickable(actionRunCallback<TimerStopActionCallback>())
-                            .padding(horizontal = if (isCompact) 10.dp else 14.dp, vertical = if (isCompact) 8.dp else 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Stop",
-                            style = TextStyle(
-                                color = ColorProvider(Color.White),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                }
-                else -> {
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(12.dp)
-                            .background(primary)
-                            .clickable(actionRunCallback<TimerStartActionCallback>())
-                            .padding(horizontal = if (isCompact) 12.dp else 18.dp, vertical = if (isCompact) 9.dp else 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "▶ Start",
-                            style = TextStyle(
-                                color = ColorProvider(Color.Black),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = GlanceModifier.width(8.dp))
-
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(12.dp)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable(actionRunCallback<TimerAddMinutesActionCallback>())
-                            .padding(horizontal = if (isCompact) 10.dp else 14.dp, vertical = if (isCompact) 9.dp else 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "+5m",
-                            style = TextStyle(
-                                color = ColorProvider(Color.White),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                }
-            }
-        }
+        AndroidRemoteViews(remoteViews = rv)
     }
 
     @Composable
     private fun TasksWidgetContent(
-        tasks: List<DailyPlanEntity>,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
+        data: WidgetDataBundle,
         isCompact: Boolean,
-        isWide: Boolean = false,
-        isTall: Boolean = false
+        isWide: Boolean,
+        isTall: Boolean
     ) {
+        val tasks = data.todayTasks
         val completedCount = tasks.count { it.isCompleted }
         val totalCount = tasks.size
+        val progress = if (totalCount > 0) (completedCount.toFloat() / totalCount).coerceIn(0f, 1f) else 0f
+        val progressPercent = (progress * 100).toInt()
         val maxItemsToShow = when {
             isCompact -> 2
             isWide && isTall -> 5
             isTall -> 4
-            isWide -> 4
+            isWide -> 3
             else -> 3
         }
+        val visibleTasks = tasks.take(maxItemsToShow)
+        val remainingHidden = (totalCount - visibleTasks.size).coerceAtLeast(0)
 
         Column(
             modifier = GlanceModifier
@@ -848,58 +632,88 @@ open class YoucanGlanceWidget(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Today's Tasks",
-                    style = TextStyle(
-                        color = ColorProvider(primary),
-                        fontSize = if (isCompact) 11.sp else 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-                Spacer(modifier = GlanceModifier.defaultWeight())
-                Text(
-                    text = "$completedCount/$totalCount",
-                    style = TextStyle(color = ColorProvider(textMuted), fontSize = 11.sp)
-                )
                 if (isWide && !isCompact) {
-                    Spacer(modifier = GlanceModifier.width(8.dp))
+                    AnimatedStatusHeaderPill("● TODAY'S TASKS", data.syncStatusLabel)
+                } else {
+                    Text(
+                        text = "● TASKS",
+                        style = TextStyle(
+                            color = ColorProvider(data.primary),
+                            fontSize = if (isCompact) 10.sp else 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(99.dp)
+                        .background(Color.White.copy(alpha = 0.11f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (isCompact) "$completedCount/$totalCount" else "$completedCount/$totalCount • $progressPercent%",
+                        style = TextStyle(
+                            color = ColorProvider(if (totalCount > 0 && completedCount == totalCount) data.primary else data.textLight),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                if (isWide && !isCompact) {
+                    Spacer(modifier = GlanceModifier.width(4.dp))
                     Box(
                         modifier = GlanceModifier
-                            .cornerRadius(6.dp)
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .cornerRadius(99.dp)
+                            .background(Color.White.copy(alpha = 0.14f))
                             .clickable(openAppAction("youcan://tasks/add"))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "+ Add",
-                            style = TextStyle(color = ColorProvider(primary), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            style = TextStyle(color = ColorProvider(data.primary), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         )
                     }
                 }
+                Spacer(modifier = GlanceModifier.width(4.dp))
+                WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
             }
 
-            Spacer(modifier = GlanceModifier.height(4.dp))
+            if (totalCount > 0) {
+                Spacer(modifier = GlanceModifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = progress,
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .cornerRadius(2.dp),
+                    color = ColorProvider(data.primary),
+                    backgroundColor = ColorProvider(Color.White.copy(alpha = 0.12f))
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.height(5.dp))
 
             if (tasks.isEmpty()) {
                 Text(
-                    text = "No study tasks scheduled for today.",
-                    style = TextStyle(color = ColorProvider(textMuted), fontSize = 11.sp)
+                    text = "No study tasks scheduled today.",
+                    style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 11.sp)
                 )
-                Spacer(modifier = GlanceModifier.height(4.dp))
+                Spacer(modifier = GlanceModifier.height(5.dp))
                 Box(
                     modifier = GlanceModifier
                         .cornerRadius(8.dp)
-                        .background(Color.White.copy(alpha = 0.1f))
+                        .background(Color.White.copy(alpha = 0.14f))
                         .clickable(openAppAction("youcan://tasks/add"))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "+ Add Task with Reminder",
-                        style = TextStyle(color = ColorProvider(primary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        text = "+ Add Task",
+                        style = TextStyle(color = ColorProvider(data.primary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     )
                 }
             } else {
-                for (task in tasks.take(maxItemsToShow)) {
+                for (task in visibleTasks) {
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
@@ -911,40 +725,219 @@ open class YoucanGlanceWidget(
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (task.isCompleted) "[✓] " else "[ ] ",
-                            style = TextStyle(
-                                color = ColorProvider(if (task.isCompleted) primary else textMuted),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(5.dp)
+                                .background(
+                                    if (task.isCompleted) data.primary.copy(alpha = 0.28f)
+                                    else Color.White.copy(alpha = 0.12f)
+                                )
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (task.isCompleted) "✓" else "  ",
+                                style = TextStyle(
+                                    color = ColorProvider(if (task.isCompleted) data.primary else data.textLight),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             )
-                        )
+                        }
+                        Spacer(modifier = GlanceModifier.width(6.dp))
                         Text(
                             text = task.task,
                             style = TextStyle(
-                                color = ColorProvider(if (task.isCompleted) textMuted else textLight),
-                                fontSize = 11.sp
+                                color = ColorProvider(if (task.isCompleted) data.textMuted else data.textLight),
+                                fontSize = if (isCompact) 10.sp else 11.sp,
+                                fontWeight = if (task.isCompleted) FontWeight.Normal else FontWeight.Medium
                             ),
-                            maxLines = 1
+                            maxLines = 1,
+                            modifier = GlanceModifier.defaultWeight()
                         )
                         if (task.hasReminder && task.reminderHour != null && task.reminderMinute != null) {
                             Spacer(modifier = GlanceModifier.width(4.dp))
-                            val amPm = if (task.reminderHour >= 12) "PM" else "AM"
-                            val h = when {
-                                task.reminderHour == 0 -> 12
-                                task.reminderHour > 12 -> task.reminderHour - 12
-                                else -> task.reminderHour
-                            }
                             Text(
-                                text = "⏰$h:${String.format("%02d", task.reminderMinute)}$amPm",
-                                style = TextStyle(color = ColorProvider(primary), fontSize = 9.sp)
+                                text = "⏰${WidgetHelpers.formatTaskReminderTime(task.reminderHour, task.reminderMinute)}",
+                                style = TextStyle(color = ColorProvider(Color(0xFFFFB74D)), fontSize = 9.sp)
                             )
                         }
                         if (isWide && task.targetMinutes > 0) {
                             Spacer(modifier = GlanceModifier.width(4.dp))
                             Text(
-                                text = "(${task.targetMinutes}m)",
-                                style = TextStyle(color = ColorProvider(textMuted), fontSize = 9.sp)
+                                text = "${task.targetMinutes}m",
+                                style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 9.sp)
+                            )
+                        }
+                    }
+                }
+                if (remainingHidden > 0) {
+                    Text(
+                        text = "+$remainingHidden more today",
+                        style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 9.sp)
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun RemindersWidgetContent(
+        data: WidgetDataBundle,
+        isCompact: Boolean,
+        isWide: Boolean,
+        isTall: Boolean
+    ) {
+        val reminders = data.remindersList
+        val enabledCount = reminders.count { it.isEnabled }
+        val maxItemsToShow = when {
+            isCompact -> 2
+            isWide && isTall -> 4
+            isTall -> 4
+            isWide -> 3
+            else -> 2
+        }
+
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .clickable(openAppAction("youcan://reminders")),
+            horizontalAlignment = Alignment.Start,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isWide && !isCompact) {
+                    AnimatedStatusHeaderPill("● STUDY REMINDERS", data.syncStatusLabel)
+                } else {
+                    Text(
+                        text = "● REMINDERS",
+                        style = TextStyle(
+                            color = ColorProvider(data.primary),
+                            fontSize = if (isCompact) 10.sp else 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(99.dp)
+                        .background(Color.White.copy(alpha = 0.11f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "$enabledCount active",
+                        style = TextStyle(color = ColorProvider(data.textLight), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    )
+                }
+                if (isWide && !isCompact) {
+                    Spacer(modifier = GlanceModifier.width(4.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .cornerRadius(99.dp)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable(openAppAction("youcan://reminders/add"))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "+ Add",
+                            style = TextStyle(color = ColorProvider(data.primary), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+                Spacer(modifier = GlanceModifier.width(4.dp))
+                WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
+            }
+
+            Spacer(modifier = GlanceModifier.height(5.dp))
+
+            if (reminders.isEmpty()) {
+                Text(
+                    text = "No study reminders scheduled.",
+                    style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 11.sp)
+                )
+                Spacer(modifier = GlanceModifier.height(5.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(8.dp)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(openAppAction("youcan://reminders/add"))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "+ Add Study Reminder",
+                        style = TextStyle(color = ColorProvider(data.primary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    )
+                }
+            } else {
+                for (reminder in reminders.take(maxItemsToShow)) {
+                    val timeStr = WidgetHelpers.formatTaskReminderTime(reminder.hour, reminder.minute)
+                    val daysSummary = WidgetHelpers.formatReminderDaysSummary(reminder.daysOfWeek)
+
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .clickable(openAppAction("youcan://reminders"))
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = timeStr,
+                                    style = TextStyle(
+                                        color = ColorProvider(if (reminder.isEnabled) data.textLight else data.textMuted),
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                                Spacer(modifier = GlanceModifier.width(4.dp))
+                                Text(
+                                    text = "• $daysSummary",
+                                    style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 9.sp),
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = reminder.title,
+                                style = TextStyle(
+                                    color = ColorProvider(if (reminder.isEnabled) data.textLight else data.textMuted),
+                                    fontSize = 10.sp
+                                ),
+                                maxLines = 1
+                            )
+                        }
+
+                        Spacer(modifier = GlanceModifier.width(6.dp))
+
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(8.dp)
+                                .background(
+                                    if (reminder.isEnabled) data.primary
+                                    else Color.White.copy(alpha = 0.10f)
+                                )
+                                .clickable(
+                                    actionRunCallback<ToggleReminderActionCallback>(
+                                        actionParametersOf(ReminderIdActionKey to reminder.id)
+                                    )
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (reminder.isEnabled) "ON" else "OFF",
+                                style = TextStyle(
+                                    color = ColorProvider(if (reminder.isEnabled) Color(0xFF0F241A) else data.textMuted),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             )
                         }
                     }
@@ -955,53 +948,126 @@ open class YoucanGlanceWidget(
 
     @Composable
     private fun CountdownWidgetContent(
-        countdown: ExamCountdownEntity?,
-        glanceKey: String,
-        upcomingCount: Int,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
+        data: WidgetDataBundle,
         isCompact: Boolean,
-        isWide: Boolean = false
+        isWide: Boolean
     ) {
-        if (isWide && !isCompact && countdown != null) {
-            val now = System.currentTimeMillis()
-            val diffDays = ((countdown.targetEpochMillis - now) / (1000 * 60 * 60 * 24)).coerceAtLeast(0)
-            val badgeText = when {
-                diffDays == 0L -> "TODAY!"
-                diffDays == 1L -> "TOMORROW!"
-                else -> "$diffDays DAYS"
-            }
-            val dateStr = Instant.ofEpochMilli(countdown.targetEpochMillis)
-                .atZone(ZoneId.systemDefault())
-                .format(DateTimeFormatter.ofPattern("MMM d"))
-
-            Row(
+        val countdown = data.nearestCountdown
+        if (countdown == null) {
+            Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .clickable(openAppAction("youcan://countdown")),
+                    .clickable(openAppAction("youcan://countdowns")),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = badgeText,
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFFFFB74D)),
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        text = "● COUNTDOWN",
+                        style = TextStyle(color = ColorProvider(data.primary), fontSize = if (isCompact) 10.sp else 11.sp, fontWeight = FontWeight.Bold)
                     )
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                    WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
+                }
+                Spacer(modifier = GlanceModifier.height(6.dp))
+                Text(
+                    text = "No upcoming deadlines",
+                    style = TextStyle(color = ColorProvider(data.textLight), fontSize = 12.sp)
+                )
+                Spacer(modifier = GlanceModifier.height(5.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(99.dp)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(openAppAction("youcan://countdowns/add"))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
                     Text(
-                        text = "REMAINING",
-                        style = TextStyle(color = ColorProvider(textMuted), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        text = "+ Add Countdown",
+                        style = TextStyle(color = ColorProvider(data.primary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     )
                 }
+            }
+            return
+        }
 
-                Spacer(modifier = GlanceModifier.width(12.dp))
+        val diffDays = WidgetHelpers.calculateCalendarDaysRemaining(
+            countdown.targetEpochMillis,
+            data.today,
+            data.zoneId
+        )
+        val badgeText = WidgetHelpers.formatCountdownBadge(
+            targetEpochMillis = countdown.targetEpochMillis,
+            today = data.today,
+            zoneId = data.zoneId,
+            nowMillis = data.nowMillis
+        )
+        val baseSubtitle = WidgetHelpers.formatCountdownSubtitle(
+            countdown = countdown,
+            nowMillis = data.nowMillis,
+            today = data.today,
+            zoneId = data.zoneId
+        )
+        val subtitleText = buildString {
+            if (data.nearestCountdownStars > 0) append("★ ${data.nearestCountdownStars} • ")
+            if (data.nearestCountdownPhaseSummary.isNotBlank()) {
+                append(data.nearestCountdownPhaseSummary)
+                append(" • ")
+            }
+            append(baseSubtitle)
+        }
+        val progress = WidgetHelpers.computeCountdownProgress(countdown, data.nowMillis)
+        val urgencyColor = when {
+            diffDays == 0L -> Color(0xFFEF5350)
+            diffDays <= 2L -> Color(0xFFFF7043)
+            diffDays <= 7L -> Color(0xFFFFB74D)
+            else -> Color(0xFF81C784)
+        }
+
+        val cycleParams = actionParametersOf(
+            GlanceKeyActionKey to data.glanceKey,
+            AppWidgetIdActionKey to data.appWidgetId
+        )
+
+        if (isWide && !isCompact) {
+            Row(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .clickable(openAppAction("youcan://countdowns")),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .fillMaxHeight()
+                        .cornerRadius(12.dp)
+                        .background(urgencyColor.copy(alpha = 0.16f))
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = TextStyle(
+                                color = ColorProvider(urgencyColor),
+                                fontSize = if (badgeText.length > 7) 18.sp else 23.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Text(
+                            text = if (diffDays == 0L) "DEADLINE DAY" else "REMAINING",
+                            style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+
+                Spacer(modifier = GlanceModifier.width(10.dp))
 
                 Column(
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
@@ -1012,40 +1078,55 @@ open class YoucanGlanceWidget(
                         modifier = GlanceModifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Upcoming Milestone",
-                            style = TextStyle(color = ColorProvider(primary), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        )
-                        if (upcomingCount > 1) {
-                            Spacer(modifier = GlanceModifier.defaultWeight())
+                        AnimatedStatusHeaderPill("● DEADLINE", data.syncStatusLabel)
+                        Spacer(modifier = GlanceModifier.defaultWeight())
+                        if (data.upcomingCountdownsCount > 1) {
                             Box(
                                 modifier = GlanceModifier
-                                    .cornerRadius(6.dp)
+                                    .cornerRadius(99.dp)
                                     .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable(
-                                        actionRunCallback<CycleCountdownActionCallback>(
-                                            actionParametersOf(GlanceKeyActionKey to glanceKey)
-                                        )
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .clickable(actionRunCallback<CycleCountdownActionCallback>(cycleParams))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "Next ↻",
-                                    style = TextStyle(color = ColorProvider(textLight), fontSize = 9.sp, fontWeight = FontWeight.Medium)
+                                    text = "Next ›",
+                                    style = TextStyle(color = ColorProvider(data.textLight), fontSize = 9.sp, fontWeight = FontWeight.Medium)
                                 )
                             }
+                            Spacer(modifier = GlanceModifier.width(4.dp))
                         }
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(99.dp)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable(openAppAction("youcan://countdowns/add"))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "+ Add",
+                                style = TextStyle(color = ColorProvider(data.primary), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Spacer(modifier = GlanceModifier.width(4.dp))
+                        WidgetRefreshButton(tintColor = data.textLight, compact = false)
                     }
-                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Spacer(modifier = GlanceModifier.height(3.dp))
                     Text(
                         text = countdown.title,
-                        style = TextStyle(color = ColorProvider(textLight), fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                        style = TextStyle(color = ColorProvider(data.textLight), fontSize = 13.sp, fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
                     Text(
-                        text = "$dateStr • ${countdown.subject}",
-                        style = TextStyle(color = ColorProvider(textMuted), fontSize = 10.sp),
+                        text = subtitleText,
+                        style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 10.sp),
                         maxLines = 1
+                    )
+                    Spacer(modifier = GlanceModifier.height(5.dp))
+                    LinearProgressIndicator(
+                        progress = progress,
+                        modifier = GlanceModifier.fillMaxWidth().height(4.dp).cornerRadius(2.dp),
+                        color = ColorProvider(urgencyColor),
+                        backgroundColor = ColorProvider(Color.White.copy(alpha = 0.12f))
                     )
                 }
             }
@@ -1053,107 +1134,99 @@ open class YoucanGlanceWidget(
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .clickable(openAppAction("youcan://countdown")),
+                    .clickable(openAppAction("youcan://countdowns")),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Upcoming Milestone",
+                        text = "● COUNTDOWN",
                         style = TextStyle(
-                            color = ColorProvider(primary),
-                            fontSize = if (isCompact) 11.sp else 12.sp,
+                            color = ColorProvider(data.primary),
+                            fontSize = if (isCompact) 10.sp else 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                     )
-                    if (upcomingCount > 1) {
-                        Spacer(modifier = GlanceModifier.width(6.dp))
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                    if (data.upcomingCountdownsCount > 1) {
                         Box(
                             modifier = GlanceModifier
-                                .cornerRadius(6.dp)
+                                .cornerRadius(99.dp)
                                 .background(Color.White.copy(alpha = 0.14f))
-                                .clickable(
-                                    actionRunCallback<CycleCountdownActionCallback>(
-                                        actionParametersOf(GlanceKeyActionKey to glanceKey)
-                                    )
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clickable(actionRunCallback<CycleCountdownActionCallback>(cycleParams))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "↻",
-                                style = TextStyle(color = ColorProvider(textLight), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                text = "›",
+                                style = TextStyle(color = ColorProvider(data.textLight), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             )
                         }
+                        Spacer(modifier = GlanceModifier.width(4.dp))
                     }
+                    WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
                 }
+
+                Spacer(modifier = GlanceModifier.height(2.dp))
+
+                Text(
+                    text = badgeText,
+                    style = TextStyle(
+                        color = ColorProvider(urgencyColor),
+                        fontSize = if (isCompact) 17.sp else 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+
+                Text(
+                    text = countdown.title,
+                    style = TextStyle(
+                        color = ColorProvider(data.textLight),
+                        fontSize = if (isCompact) 10.sp else 11.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    maxLines = 1
+                )
+
+                Text(
+                    text = subtitleText,
+                    style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 9.sp),
+                    maxLines = 1
+                )
 
                 Spacer(modifier = GlanceModifier.height(4.dp))
-
-                if (countdown == null) {
-                    Text(
-                        text = "No upcoming deadlines",
-                        style = TextStyle(color = ColorProvider(textLight), fontSize = 13.sp)
-                    )
-                    Spacer(modifier = GlanceModifier.height(2.dp))
-                    Text(
-                        text = "Tap to add exam countdown",
-                        style = TextStyle(color = ColorProvider(textMuted), fontSize = 10.sp)
-                    )
-                } else {
-                    val now = System.currentTimeMillis()
-                    val diffDays = ((countdown.targetEpochMillis - now) / (1000 * 60 * 60 * 24)).coerceAtLeast(0)
-
-                    val badgeText = when {
-                        diffDays == 0L -> "TODAY!"
-                        diffDays == 1L -> "TOMORROW!"
-                        else -> "$diffDays DAYS"
-                    }
-
-                    Text(
-                        text = badgeText,
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFFFFB74D)),
-                            fontSize = if (isCompact) 20.sp else 26.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-
-                    Text(
-                        text = countdown.title,
-                        style = TextStyle(
-                            color = ColorProvider(textLight),
-                            fontSize = if (isCompact) 11.sp else 12.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        maxLines = 1
-                    )
-
-                    val dateStr = Instant.ofEpochMilli(countdown.targetEpochMillis)
-                        .atZone(ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern("MMM d"))
-
-                    Text(
-                        text = "$dateStr • ${countdown.subject}",
-                        style = TextStyle(color = ColorProvider(textMuted), fontSize = 10.sp),
-                        maxLines = 1
-                    )
-                }
+                LinearProgressIndicator(
+                    progress = progress,
+                    modifier = GlanceModifier.fillMaxWidth().height(3.dp).cornerRadius(2.dp),
+                    color = ColorProvider(urgencyColor),
+                    backgroundColor = ColorProvider(Color.White.copy(alpha = 0.12f))
+                )
             }
         }
     }
 
     @Composable
     private fun StreakWidgetContent(
-        streakData: StreakData,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
+        data: WidgetDataBundle,
         isCompact: Boolean,
-        isWide: Boolean = false
+        isWide: Boolean
     ) {
+        val streakData = data.streakData
+        val goalProgress = if (streakData.dailyGoalMinutes > 0) {
+            (streakData.todayMinutes.toFloat() / streakData.dailyGoalMinutes).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val progressPercent = (goalProgress * 100).toInt()
+
+        val goalBadge = when {
+            streakData.isGoalMetToday -> "🏆 Daily Goal Met"
+            streakData.totalFrozenDays > 0 -> "❄️ ${streakData.totalFrozenDays} Freezes"
+            else -> "Best: ${streakData.longestStreak}d"
+        }
+
         if (isWide && !isCompact) {
             Row(
                 modifier = GlanceModifier
@@ -1161,62 +1234,110 @@ open class YoucanGlanceWidget(
                     .clickable(openAppAction("youcan://streaks")),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .fillMaxHeight()
+                        .cornerRadius(12.dp)
+                        .background(Color(0xFFFF7043).copy(alpha = 0.16f))
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "${streakData.currentStreak}",
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFFFF8A65)),
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🔥 ${streakData.currentStreak}",
+                            style = TextStyle(
+                                color = ColorProvider(Color(0xFFFF7043)),
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
-                    Text(
-                        text = "DAY STREAK",
-                        style = TextStyle(color = ColorProvider(textMuted), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    )
+                        Text(
+                            text = "DAY STREAK",
+                            style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        )
+                    }
                 }
 
-                Spacer(modifier = GlanceModifier.width(12.dp))
+                Spacer(modifier = GlanceModifier.width(10.dp))
 
                 Column(
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
                     horizontalAlignment = Alignment.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Consistency",
-                        style = TextStyle(color = ColorProvider(primary), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    )
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AnimatedStatusHeaderPill(
+                            "● FOCUS STREAK",
+                            if (streakData.isGoalMetToday) "🏆 GOAL MET" else data.syncStatusLabel
+                        )
+                        Spacer(modifier = GlanceModifier.defaultWeight())
+                        WidgetRefreshButton(tintColor = data.textLight, compact = false)
+                    }
                     Spacer(modifier = GlanceModifier.height(2.dp))
                     Text(
-                        text = "Today: ${streakData.todayMinutes}/${streakData.dailyGoalMinutes} min",
+                        text = "${streakData.todayMinutes}/${streakData.dailyGoalMinutes}m ($progressPercent%)",
                         style = TextStyle(
-                            color = ColorProvider(if (streakData.isGoalMetToday) primary else textLight),
-                            fontSize = 12.sp,
+                            color = ColorProvider(if (streakData.isGoalMetToday) data.primary else data.textLight),
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     )
+                    Spacer(modifier = GlanceModifier.height(3.dp))
+                    LinearProgressIndicator(
+                        progress = goalProgress,
+                        modifier = GlanceModifier.fillMaxWidth().height(4.dp).cornerRadius(2.dp),
+                        color = ColorProvider(if (streakData.isGoalMetToday) data.primary else Color(0xFFFF7043)),
+                        backgroundColor = ColorProvider(Color.White.copy(alpha = 0.12f))
+                    )
+                    Spacer(modifier = GlanceModifier.height(3.dp))
                     Text(
-                        text = if (streakData.isGoalMetToday) "Daily Goal Achieved" else "Best: ${streakData.longestStreak} days",
-                        style = TextStyle(color = ColorProvider(textMuted), fontSize = 10.sp)
+                        text = goalBadge,
+                        style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 9.sp)
                     )
                     Spacer(modifier = GlanceModifier.height(4.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(8.dp)
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable(actionRunCallback<QuickLogStreakActionCallback>())
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "+30m Log",
-                            style = TextStyle(color = ColorProvider(primary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(8.dp)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable(
+                                    actionRunCallback<QuickLogStreakActionCallback>(
+                                        actionParametersOf(MinutesActionKey to 15)
+                                    )
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+15m",
+                                style = TextStyle(color = ColorProvider(data.primary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Spacer(modifier = GlanceModifier.width(6.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(8.dp)
+                                .background(data.primary)
+                                .clickable(
+                                    actionRunCallback<QuickLogStreakActionCallback>(
+                                        actionParametersOf(MinutesActionKey to 30)
+                                    )
+                                )
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+30m",
+                                style = TextStyle(color = ColorProvider(Color(0xFF0F241A)), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            )
+                        }
                     }
                 }
             }
@@ -1228,52 +1349,66 @@ open class YoucanGlanceWidget(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isCompact) "● STREAK" else "● FOCUS STREAK",
+                        style = TextStyle(
+                            color = ColorProvider(data.primary),
+                            fontSize = if (isCompact) 10.sp else 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                    WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
+                }
+
+                Spacer(modifier = GlanceModifier.height(1.dp))
+
                 Text(
-                    text = "Consistency Streak",
+                    text = "🔥 ${streakData.currentStreak}d",
                     style = TextStyle(
-                        color = ColorProvider(primary),
-                        fontSize = if (isCompact) 11.sp else 12.sp,
+                        color = ColorProvider(Color(0xFFFF7043)),
+                        fontSize = if (isCompact) 19.sp else 23.sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
 
-                Spacer(modifier = GlanceModifier.height(2.dp))
-
                 Text(
-                    text = "${streakData.currentStreak} Days",
+                    text = "${streakData.todayMinutes}/${streakData.dailyGoalMinutes}m ($progressPercent%)",
                     style = TextStyle(
-                        color = ColorProvider(Color(0xFFFF8A65)),
-                        fontSize = if (isCompact) 22.sp else 28.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-
-                Text(
-                    text = "Today: ${streakData.todayMinutes}/${streakData.dailyGoalMinutes} min",
-                    style = TextStyle(
-                        color = ColorProvider(if (streakData.isGoalMetToday) primary else textLight),
+                        color = ColorProvider(if (streakData.isGoalMetToday) data.primary else data.textLight),
                         fontSize = if (isCompact) 10.sp else 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 )
 
-                Text(
-                    text = if (streakData.isGoalMetToday) "Daily Goal Achieved" else "Best: ${streakData.longestStreak} days",
-                    style = TextStyle(color = ColorProvider(textMuted), fontSize = 10.sp)
+                Spacer(modifier = GlanceModifier.height(3.dp))
+                LinearProgressIndicator(
+                    progress = goalProgress,
+                    modifier = GlanceModifier.fillMaxWidth().height(3.dp).cornerRadius(2.dp),
+                    color = ColorProvider(if (streakData.isGoalMetToday) data.primary else Color(0xFFFF7043)),
+                    backgroundColor = ColorProvider(Color.White.copy(alpha = 0.12f))
                 )
-
                 Spacer(modifier = GlanceModifier.height(4.dp))
+
                 Box(
                     modifier = GlanceModifier
                         .cornerRadius(8.dp)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .clickable(actionRunCallback<QuickLogStreakActionCallback>())
-                        .padding(horizontal = if (isCompact) 8.dp else 12.dp, vertical = 3.dp),
+                        .background(data.primary)
+                        .clickable(
+                            actionRunCallback<QuickLogStreakActionCallback>(
+                                actionParametersOf(MinutesActionKey to 30)
+                            )
+                        )
+                        .padding(horizontal = if (isCompact) 10.dp else 14.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "+30m Log",
-                        style = TextStyle(color = ColorProvider(primary), fontSize = if (isCompact) 9.sp else 10.sp, fontWeight = FontWeight.Bold)
+                        style = TextStyle(color = ColorProvider(Color(0xFF0F241A)), fontSize = if (isCompact) 9.sp else 10.sp, fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -1282,18 +1417,54 @@ open class YoucanGlanceWidget(
 
     @Composable
     private fun QuoteWidgetContent(
-        quote: Quote,
-        glanceKey: String,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
+        data: WidgetDataBundle,
         isCompact: Boolean
     ) {
+        val cycleParams = actionParametersOf(
+            GlanceKeyActionKey to data.glanceKey,
+            AppWidgetIdActionKey to data.appWidgetId
+        )
+
         Column(
             modifier = GlanceModifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "● DAILY WISDOM",
+                    style = TextStyle(
+                        color = ColorProvider(data.primary),
+                        fontSize = if (isCompact) 10.sp else 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(99.dp)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(actionRunCallback<CycleQuoteActionCallback>(cycleParams))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Next ›",
+                        style = TextStyle(
+                            color = ColorProvider(data.textLight),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.width(4.dp))
+                WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
+            }
+
+            Spacer(modifier = GlanceModifier.height(4.dp))
+
             Column(
                 modifier = GlanceModifier
                     .fillMaxWidth()
@@ -1301,9 +1472,9 @@ open class YoucanGlanceWidget(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "“${quote.text}”",
+                    text = "“${data.quote.text}”",
                     style = TextStyle(
-                        color = ColorProvider(textLight),
+                        color = ColorProvider(data.textLight),
                         fontSize = if (isCompact) 11.sp else 12.sp
                     ),
                     maxLines = if (isCompact) 3 else 4
@@ -1312,57 +1483,27 @@ open class YoucanGlanceWidget(
 
             Spacer(modifier = GlanceModifier.height(3.dp))
 
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = quote.author,
-                    style = TextStyle(
-                        color = ColorProvider(primary),
-                        fontSize = if (isCompact) 9.sp else 10.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1,
-                    modifier = GlanceModifier.clickable(openAppAction("youcan://home"))
-                )
-                Spacer(modifier = GlanceModifier.defaultWeight())
-                Box(
-                    modifier = GlanceModifier
-                        .cornerRadius(8.dp)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .clickable(
-                            actionRunCallback<CycleQuoteActionCallback>(
-                                actionParametersOf(GlanceKeyActionKey to glanceKey)
-                            )
-                        )
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "Next ↻",
-                        style = TextStyle(
-                            color = ColorProvider(textLight),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                }
-            }
+            Text(
+                text = "— ${data.quote.author}",
+                style = TextStyle(
+                    color = ColorProvider(data.primary),
+                    fontSize = if (isCompact) 9.sp else 10.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1,
+                modifier = GlanceModifier.clickable(openAppAction("youcan://home"))
+            )
         }
     }
 
     @Composable
     private fun UsageWidgetContent(
-        totalMins: Long,
-        topDistractingApp: String,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
+        data: WidgetDataBundle,
         isCompact: Boolean,
-        isWide: Boolean = false
+        isWide: Boolean
     ) {
-        val hours = totalMins / 60
-        val mins = totalMins % 60
+        val hours = data.usageTotalMins / 60
+        val mins = data.usageTotalMins % 60
         val screenTimeStr = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
 
         Column(
@@ -1372,45 +1513,80 @@ open class YoucanGlanceWidget(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Screen Time Today",
-                style = TextStyle(
-                    color = ColorProvider(primary),
-                    fontSize = if (isCompact) 11.sp else 12.sp,
-                    fontWeight = FontWeight.Bold
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isWide && !isCompact) {
+                    AnimatedStatusHeaderPill("● DIGITAL BALANCE", data.syncStatusLabel)
+                } else {
+                    Text(
+                        text = "● BALANCE",
+                        style = TextStyle(
+                            color = ColorProvider(data.primary),
+                            fontSize = if (isCompact) 10.sp else 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
+            }
+
+            Spacer(modifier = GlanceModifier.height(3.dp))
+
+            if (!data.hasUsagePermission) {
+                Text(
+                    text = "Access Off",
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFFFFB74D)),
+                        fontSize = if (isCompact) 15.sp else 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 )
-            )
-
-            Spacer(modifier = GlanceModifier.height(2.dp))
-
-            Text(
-                text = screenTimeStr,
-                style = TextStyle(
-                    color = ColorProvider(textLight),
-                    fontSize = if (isCompact) 20.sp else 26.sp,
-                    fontWeight = FontWeight.Bold
+                Spacer(modifier = GlanceModifier.height(3.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(8.dp)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "Grant Usage Access",
+                        style = TextStyle(color = ColorProvider(data.primary), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    )
+                }
+            } else {
+                Text(
+                    text = screenTimeStr,
+                    style = TextStyle(
+                        color = ColorProvider(data.textLight),
+                        fontSize = if (isCompact) 19.sp else 25.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 )
-            )
 
-            Text(
-                text = if (topDistractingApp.isNotBlank()) "Top: $topDistractingApp" else "Clean study environment",
-                style = TextStyle(color = ColorProvider(textMuted), fontSize = 10.sp),
-                maxLines = 1
-            )
+                Text(
+                    text = if (data.topDistractingApp.isNotBlank()) "⚠️ Top: ${data.topDistractingApp}" else "🌿 Mindful Usage",
+                    style = TextStyle(
+                        color = ColorProvider(if (data.topDistractingApp.isNotBlank()) Color(0xFFFFB74D) else data.primary),
+                        fontSize = 10.sp
+                    ),
+                    maxLines = 1
+                )
+            }
         }
     }
 
     @Composable
     private fun AnalyticsWidgetContent(
-        weekTotalMinutes: Int,
-        weekCompletedCount: Int,
-        primary: Color,
-        textLight: Color,
-        textMuted: Color,
+        data: WidgetDataBundle,
         isCompact: Boolean,
-        isWide: Boolean = false
+        isWide: Boolean
     ) {
-        val weekHours = String.format("%.1f", weekTotalMinutes / 60.0)
+        val weekHours = String.format("%.1f", data.weekTotalMinutes / 60.0)
+        val weeklyTargetMins = (data.streakData.dailyGoalMinutes.coerceAtLeast(30)) * 7
+        val weeklyProgress = (data.weekTotalMinutes.toFloat() / weeklyTargetMins.toFloat()).coerceIn(0f, 1f)
 
         Column(
             modifier = GlanceModifier
@@ -1419,30 +1595,49 @@ open class YoucanGlanceWidget(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Weekly Analytics",
-                style = TextStyle(
-                    color = ColorProvider(primary),
-                    fontSize = if (isCompact) 11.sp else 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            )
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isWide && !isCompact) {
+                    AnimatedStatusHeaderPill("● WEEKLY INSIGHTS", data.syncStatusLabel)
+                } else {
+                    Text(
+                        text = "● ANALYTICS",
+                        style = TextStyle(
+                            color = ColorProvider(data.primary),
+                            fontSize = if (isCompact) 10.sp else 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                WidgetRefreshButton(tintColor = data.textLight, compact = isCompact)
+            }
 
             Spacer(modifier = GlanceModifier.height(2.dp))
 
             Text(
                 text = "$weekHours hrs",
                 style = TextStyle(
-                    color = ColorProvider(textLight),
-                    fontSize = if (isCompact) 20.sp else 26.sp,
+                    color = ColorProvider(data.textLight),
+                    fontSize = if (isCompact) 19.sp else 25.sp,
                     fontWeight = FontWeight.Bold
                 )
             )
 
             Text(
-                text = "$weekCompletedCount focus sessions completed",
-                style = TextStyle(color = ColorProvider(textMuted), fontSize = 10.sp),
+                text = "🎯 ${data.weekCompletedCount} sessions this week",
+                style = TextStyle(color = ColorProvider(data.textMuted), fontSize = 10.sp),
                 maxLines = 1
+            )
+
+            Spacer(modifier = GlanceModifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = weeklyProgress,
+                modifier = GlanceModifier.fillMaxWidth().height(3.dp).cornerRadius(2.dp),
+                color = ColorProvider(data.primary),
+                backgroundColor = ColorProvider(Color.White.copy(alpha = 0.12f))
             )
         }
     }
@@ -1455,14 +1650,14 @@ open class YoucanGlanceWidget(
 }
 
 // Specialized Preset Widget Implementations
-class TimerGlanceWidget : YoucanGlanceWidget(
-    defaultComp1 = WidgetComponent.TIMER,
+class TasksGlanceWidget : YoucanGlanceWidget(
+    defaultComp1 = WidgetComponent.TASKS,
     defaultLayoutMode = WidgetLayoutMode.SINGLE,
     isPresetWidget = true
 )
 
-class TasksGlanceWidget : YoucanGlanceWidget(
-    defaultComp1 = WidgetComponent.TASKS,
+class RemindersGlanceWidget : YoucanGlanceWidget(
+    defaultComp1 = WidgetComponent.REMINDERS,
     defaultLayoutMode = WidgetLayoutMode.SINGLE,
     isPresetWidget = true
 )
@@ -1480,10 +1675,10 @@ class StreakGlanceWidget : YoucanGlanceWidget(
 )
 
 class DashboardGlanceWidget : YoucanGlanceWidget(
-    defaultComp1 = WidgetComponent.TIMER,
-    defaultComp2 = WidgetComponent.TASKS,
+    defaultComp1 = WidgetComponent.TASKS,
+    defaultComp2 = WidgetComponent.STREAK,
     defaultLayoutMode = WidgetLayoutMode.COMBO_HORIZONTAL,
-    isPresetWidget = true
+    isPresetWidget = false
 )
 
 class AnalyticsGlanceWidget : YoucanGlanceWidget(
@@ -1505,34 +1700,34 @@ class UsageGlanceWidget : YoucanGlanceWidget(
 )
 
 // Specialized Receivers
-class TimerWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = TimerGlanceWidget()
-}
-
-class TasksWidgetReceiver : GlanceAppWidgetReceiver() {
+class TasksWidgetReceiver : BaseYoucanWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TasksGlanceWidget()
 }
 
-class CountdownWidgetReceiver : GlanceAppWidgetReceiver() {
+class RemindersWidgetReceiver : BaseYoucanWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = RemindersGlanceWidget()
+}
+
+class CountdownWidgetReceiver : BaseYoucanWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CountdownGlanceWidget()
 }
 
-class StreakWidgetReceiver : GlanceAppWidgetReceiver() {
+class StreakWidgetReceiver : BaseYoucanWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = StreakGlanceWidget()
 }
 
-class DashboardWidgetReceiver : GlanceAppWidgetReceiver() {
+class DashboardWidgetReceiver : BaseYoucanWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = DashboardGlanceWidget()
 }
 
-class AnalyticsWidgetReceiver : GlanceAppWidgetReceiver() {
+class AnalyticsWidgetReceiver : BaseYoucanWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AnalyticsGlanceWidget()
 }
 
-class QuoteWidgetReceiver : GlanceAppWidgetReceiver() {
+class QuoteWidgetReceiver : BaseYoucanWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = QuoteGlanceWidget()
 }
 
-class UsageWidgetReceiver : GlanceAppWidgetReceiver() {
+class UsageWidgetReceiver : BaseYoucanWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = UsageGlanceWidget()
 }

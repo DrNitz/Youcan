@@ -16,7 +16,7 @@ class WidgetAndShortcutTest {
     @Test
     fun widgetPresets_allHaveValidProperties() {
         assertTrue(WIDGET_PRESETS.isNotEmpty())
-        assertEquals(7, WIDGET_PRESETS.size)
+        assertEquals(9, WIDGET_PRESETS.size)
 
         for (preset in WIDGET_PRESETS) {
             assertTrue(preset.id.isNotBlank())
@@ -31,17 +31,26 @@ class WidgetAndShortcutTest {
 
         val dashboard = WIDGET_PRESETS.first { it.id == "focus_dashboard" }
         assertEquals(WidgetLayoutMode.COMBO_HORIZONTAL, dashboard.mode)
-        assertEquals(WidgetComponent.TIMER, dashboard.comp1)
-        assertEquals(WidgetComponent.TASKS, dashboard.comp2)
+        assertEquals(WidgetComponent.TASKS, dashboard.comp1)
+        assertEquals(WidgetComponent.STREAK, dashboard.comp2)
 
-        val pureTimer = WIDGET_PRESETS.first { it.id == "pure_timer" }
-        assertEquals(WidgetLayoutMode.SINGLE, pureTimer.mode)
-        assertEquals(WidgetComponent.TIMER, pureTimer.comp1)
-        assertEquals(WidgetBackgroundTheme.AMOLED, pureTimer.recommendedTheme)
+        val pureStreak = WIDGET_PRESETS.first { it.id == "pure_streak" }
+        assertEquals(WidgetLayoutMode.SINGLE, pureStreak.mode)
+        assertEquals(WidgetComponent.STREAK, pureStreak.comp1)
+        assertEquals(WidgetBackgroundTheme.AMOLED, pureStreak.recommendedTheme)
 
         val frosted = WIDGET_PRESETS.first { it.id == "frosted_focus" }
         assertEquals(WidgetBackgroundTheme.FROSTED_GLASS, frosted.recommendedTheme)
         assertEquals(0.70f, frosted.recommendedAlpha, 0.01f)
+
+        val remindersPreset = WIDGET_PRESETS.first { it.id == "study_reminders" }
+        assertEquals(WidgetLayoutMode.SINGLE, remindersPreset.mode)
+        assertEquals(WidgetComponent.REMINDERS, remindersPreset.comp1)
+
+        val milestonesPreset = WIDGET_PRESETS.first { it.id == "milestones_streaks" }
+        assertEquals(WidgetLayoutMode.COMBO_HORIZONTAL, milestonesPreset.mode)
+        assertEquals(WidgetComponent.COUNTDOWN, milestonesPreset.comp1)
+        assertEquals(WidgetComponent.STREAK, milestonesPreset.comp2)
     }
 
     @Test
@@ -111,8 +120,8 @@ class WidgetAndShortcutTest {
     @Test
     fun widgetComponents_allRecognizedAndConfigured() {
         val expectedComponents = listOf(
-            WidgetComponent.TIMER,
             WidgetComponent.TASKS,
+            WidgetComponent.REMINDERS,
             WidgetComponent.COUNTDOWN,
             WidgetComponent.STREAK,
             WidgetComponent.QUOTE,
@@ -187,8 +196,8 @@ class WidgetAndShortcutTest {
 
     @Test
     fun widgetReceivers_registeredClassesMatchComponents() {
-        assertEquals(com.drnitz.youcan.widget.TimerWidgetReceiver::class.java.simpleName, "TimerWidgetReceiver")
         assertEquals(com.drnitz.youcan.widget.TasksWidgetReceiver::class.java.simpleName, "TasksWidgetReceiver")
+        assertEquals(com.drnitz.youcan.widget.RemindersWidgetReceiver::class.java.simpleName, "RemindersWidgetReceiver")
         assertEquals(com.drnitz.youcan.widget.CountdownWidgetReceiver::class.java.simpleName, "CountdownWidgetReceiver")
         assertEquals(com.drnitz.youcan.widget.StreakWidgetReceiver::class.java.simpleName, "StreakWidgetReceiver")
         assertEquals(com.drnitz.youcan.widget.DashboardWidgetReceiver::class.java.simpleName, "DashboardWidgetReceiver")
@@ -198,11 +207,13 @@ class WidgetAndShortcutTest {
     }
 
     @Test
-    fun timerActionCallbacks_classesInstantiable() {
-        assertNotNull(com.drnitz.youcan.widget.TimerStartActionCallback())
-        assertNotNull(com.drnitz.youcan.widget.TimerPauseActionCallback())
-        assertNotNull(com.drnitz.youcan.widget.TimerResumeActionCallback())
-        assertNotNull(com.drnitz.youcan.widget.TimerStopActionCallback())
-        assertNotNull(com.drnitz.youcan.widget.TimerAddMinutesActionCallback())
+    fun widgetActionCallbacks_classesInstantiable() {
+        assertNotNull(com.drnitz.youcan.widget.OpenDeepLinkActionCallback())
+        assertNotNull(com.drnitz.youcan.widget.ToggleTaskActionCallback())
+        assertNotNull(com.drnitz.youcan.widget.ToggleReminderActionCallback())
+        assertNotNull(com.drnitz.youcan.widget.CycleQuoteActionCallback())
+        assertNotNull(com.drnitz.youcan.widget.CycleCountdownActionCallback())
+        assertNotNull(com.drnitz.youcan.widget.QuickLogStreakActionCallback())
+        assertNotNull(com.drnitz.youcan.widget.RefreshAllWidgetsActionCallback())
     }
 }

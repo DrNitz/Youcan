@@ -16,12 +16,15 @@ object VoiceCommandHandler {
         object AddCountdown : VoiceAction()
         object OpenCountdowns : VoiceAction()
         object AddReminder : VoiceAction()
+        object OpenReminders : VoiceAction()
         object OpenTasks : VoiceAction()
         object AddTask : VoiceAction()
         object OpenStreaks : VoiceAction()
         object OpenUsage : VoiceAction()
         object OpenStats : VoiceAction()
         object OpenWidgetStudio : VoiceAction()
+        object OpenBlocker : VoiceAction()
+        object OpenSettings : VoiceAction()
         object OpenHome : VoiceAction()
         object None : VoiceAction()
     }
@@ -52,13 +55,16 @@ object VoiceCommandHandler {
             host == "timer" -> VoiceAction.OpenTimer
             (host == "countdown" || host == "countdowns") && path.contains("add") -> VoiceAction.AddCountdown
             host == "countdown" || host == "countdowns" -> VoiceAction.OpenCountdowns
-            host == "reminder" && path.contains("add") -> VoiceAction.AddReminder
-            (host == "reminders" || host == "task" || host == "tasks") && path.contains("add") -> VoiceAction.AddTask
-            host == "reminder" || host == "reminders" || host == "tasks" || host == "task" -> VoiceAction.OpenTasks
+            (host == "reminder" || host == "reminders") && path.contains("add") -> VoiceAction.AddReminder
+            host == "reminder" || host == "reminders" -> VoiceAction.OpenReminders
+            (host == "task" || host == "tasks") && path.contains("add") -> VoiceAction.AddTask
+            host == "tasks" || host == "task" -> VoiceAction.OpenTasks
             host == "streak" || host == "streaks" -> VoiceAction.OpenStreaks
             host == "usage" -> VoiceAction.OpenUsage
             host == "stats" || host == "analytics" -> VoiceAction.OpenStats
             host == "widget" || host == "widgets" || host == "studio" -> VoiceAction.OpenWidgetStudio
+            host == "blocker" || host == "shield" -> VoiceAction.OpenBlocker
+            host == "settings" || host == "setting" -> VoiceAction.OpenSettings
             host == "home" || host == "quote" || host == "quotes" -> VoiceAction.OpenHome
             else -> VoiceAction.None
         }

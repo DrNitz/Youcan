@@ -6,16 +6,18 @@ Youcan is a calm, distraction-free study and focus Android app designed to help 
 
 ## Highlights
 
-- **Hero Focus Timer**: Customizable Pomodoro intervals (Focus, Short Break, Long Break, Cycle count), quick subject chips, and session notes.
+- **Hero Focus Timer**: Customizable Pomodoro intervals (Focus, Short Break, Long Break, Cycle count), quick subject chips, and session notes. Includes **Minimalist Hero Mode** (essential UI: automatically hides quotes, subject tags, and notes during active focus until tapped) and an optional **Focus Screensaver** that leaves only the clock, ambient background, and rotating quotes on screen while a session runs — tap once to bring the controls back for a few seconds.
 - **Background Foreground Service**: Sticky ongoing notification with live pause/resume/stop actions, audio cues, and vibration alerts that persist even if the app UI is dismissed.
-- **Floating Island Dock**: Optional draggable pill overlay (`SYSTEM_ALERT_WINDOW`) allowing focus tracking while researching in other apps.
-- **Streaks & Consistency Heatmap**: 30-day GitHub-style study heatmap, personal best records, streak freeze protections, manual session logging, and shareable streak cards.
-- **Exam & Deadline Countdowns**: Milestone trackers counting down in days, hours, and minutes with customizable notifications.
+- **Floating Island Dock & Camera Notch Mode**: Optional floating overlay (`SYSTEM_ALERT_WINDOW`) supporting both freeform draggable bubble and hardware camera cutout / punch-hole Dynamic Island mode (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`).
+- **Streaks & Consistency Heatmap**: 30-day GitHub-style study heatmap with daily top studied subject tracking, personal best records, streak freeze protections, manual session logging, and shareable streak cards.
+- **Exam & Deadline Countdowns**: Milestone trackers counting down in days, hours, and minutes with configurable notification offsets (1 day, 12 hours, 2 hours, 1 hour, 15 minutes before).
 - **Daily Study Plan Checklist**: Quick plan for today's tasks with a one-tap copy to tomorrow.
-- **Phone Usage Awareness**: On-device screen time analytics via `UsageStatsManager` with distracting app tagging and focus-session correlation.
+- **Phone Usage Awareness**: On-device screen time analytics via `UsageStatsManager` with real `UsageEvents` session-overlap intersection logic (zero fake/placeholder multipliers).
 - **Interactive Glance Widgets**: Home screen widgets for timers, streaks, daily goals, countdowns, and study analytics. Includes zero-drift monotonic countdown synchronization (`SystemClock.elapsedRealtime()`), 1-tap launcher widget pinning from all primary screens (Timer, Tasks, Countdowns, Streaks, Analytics), and interactive controls (+5m extensions, phase skipping, countdown milestone cycling, task check-offs, and +30m quick study logging).
-- **Calm Organic Aesthetics**: Deep Forest and Sage palette with True Black AMOLED mode, animated Canvas themes (Aurora, Waves, Rain, Stars), and battery-saving motion reduction.
-- **Adaptive Layouts**: Automatic navigation bar on compact phones and navigation rail on tablets, foldables, and landscape orientations.
+- **Material 3 Expressive (M3E) UI & Core Splash Screen**: Full Material 3 Expressive `surfaceContainer` hierarchy (`lowest`, `low`, `surfaceContainer`, `high`, `highest`), official `androidx.core:core-splashscreen` API for seamless cold launches, tactile `HapticHelper` feedback, Lucide-style iconography, and spring physics.
+- **Offline Data Backup & Restore**: Built-in 100% on-device JSON export and import engine. Easily back up and restore your study history, tasks, reminders, countdowns, and mantras across devices without external servers.
+- **Modern MVVM Architecture**: Pure separation of concerns with dedicated Screen ViewModels (`TimerViewModel`, `HomeViewModel`, `StreaksViewModel`, `CountdownsViewModel`, `TasksViewModel`, `UsageViewModel`, `AnalyticsViewModel`, `SettingsViewModel`), `@Immutable` domain models for Strong Skipping optimization, and decoupled navigation scaffolding.
+- **Adaptive Layouts**: A slim expandable side bar that collapses to icons on compact screens and expands over the content (auto-expanded on tablets, foldables, and landscape), with edge-to-edge insets and multi-pane timer layouts.
 - **Voice Assistant Integration**: Android dynamic shortcuts and `youcan://...` deep links.
 
 ---

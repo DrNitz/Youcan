@@ -8,7 +8,8 @@ data class DistractingAppEntity(
     @PrimaryKey
     val packageName: String,
     val appName: String,
-    val isDistracting: Boolean = true
+    val isDistracting: Boolean = true,
+    val isProductive: Boolean = false
 )
 
 @Entity(tableName = "streak_freezes")

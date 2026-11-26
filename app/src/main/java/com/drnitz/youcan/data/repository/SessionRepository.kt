@@ -4,6 +4,7 @@ import com.drnitz.youcan.data.local.dao.SessionDao
 import com.drnitz.youcan.data.local.entity.FocusSessionEntity
 import com.drnitz.youcan.widget.WidgetUpdateHelper
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -31,13 +32,24 @@ class SessionRepository(private val sessionDao: SessionDao) {
             isManual = isManual
         )
         val id = sessionDao.insertSession(entity)
+        syncCountdownStarsForEpoch(startTime)
         runCatching { WidgetUpdateHelper.updateAll(com.drnitz.youcan.YoucanApplication.instance) }
         return id
     }
 
     suspend fun deleteSession(session: FocusSessionEntity) {
         sessionDao.deleteSession(session)
+        syncCountdownStarsForEpoch(session.startTime)
         runCatching { WidgetUpdateHelper.updateAll(com.drnitz.youcan.YoucanApplication.instance) }
+    }
+
+    private suspend fun syncCountdownStarsForEpoch(epochMillis: Long) {
+        runCatching {
+            val app = com.drnitz.youcan.YoucanApplication.instance
+            val zone = ZoneId.systemDefault()
+            val date = Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+            CountdownRepository(app, app.database.countdownDao(), sessionDao).syncStarsForDate(date, zone)
+        }
     }
 
     fun getSessionsForDay(date: LocalDate): Flow<List<FocusSessionEntity>> {

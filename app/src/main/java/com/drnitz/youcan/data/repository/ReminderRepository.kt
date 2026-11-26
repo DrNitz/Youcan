@@ -44,6 +44,7 @@ class ReminderRepository(
         val id = reminderDao.insertReminder(entity)
         val savedItem = entity.copy(id = id).toDomain()
         scheduleAlarm(savedItem)
+        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
         return id
     }
 
@@ -54,11 +55,26 @@ class ReminderRepository(
         } else {
             cancelAlarm(item)
         }
+        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
+    }
+
+    suspend fun toggleReminder(id: Long) {
+        val entity = reminderDao.getReminderById(id) ?: return
+        val updated = entity.copy(isEnabled = !entity.isEnabled)
+        reminderDao.updateReminder(updated)
+        val domain = updated.toDomain()
+        if (updated.isEnabled) {
+            scheduleAlarm(domain)
+        } else {
+            cancelAlarm(domain)
+        }
+        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
     }
 
     suspend fun deleteReminder(item: StudyReminderItem) {
         cancelAlarm(item)
         reminderDao.deleteReminder(item.toEntity())
+        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
     }
 
     suspend fun rescheduleAllEnabledReminders() {

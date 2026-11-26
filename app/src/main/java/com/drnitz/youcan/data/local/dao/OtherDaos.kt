@@ -25,14 +25,36 @@ interface DailyPlanDao {
     @Delete
     suspend fun deletePlan(plan: DailyPlanEntity)
 
-    @Query("SELECT * FROM daily_plans WHERE dateEpochDay = :epochDay ORDER BY id ASC")
+    @Query(
+        """
+        SELECT * FROM daily_plans
+        WHERE dateEpochDay = :epochDay
+        ORDER BY CASE WHEN startMinuteOfDay IS NULL THEN 1 ELSE 0 END ASC,
+                 startMinuteOfDay ASC,
+                 id ASC
+        """
+    )
     fun getPlansForDay(epochDay: Long): Flow<List<DailyPlanEntity>>
 
-    @Query("SELECT * FROM daily_plans WHERE dateEpochDay = :epochDay ORDER BY id ASC")
+    @Query(
+        """
+        SELECT * FROM daily_plans
+        WHERE dateEpochDay = :epochDay
+        ORDER BY CASE WHEN startMinuteOfDay IS NULL THEN 1 ELSE 0 END ASC,
+                 startMinuteOfDay ASC,
+                 id ASC
+        """
+    )
     suspend fun getPlansForDaySync(epochDay: Long): List<DailyPlanEntity>
+
+    @Query("SELECT DISTINCT dateEpochDay FROM daily_plans WHERE dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay")
+    fun getScheduledDateEpochDays(fromEpochDay: Long, toEpochDay: Long): Flow<List<Long>>
 
     @Query("SELECT * FROM daily_plans WHERE dateEpochDay >= :fromEpochDay ORDER BY dateEpochDay ASC, id ASC")
     fun getAllUpcomingTasks(fromEpochDay: Long): Flow<List<DailyPlanEntity>>
+
+    @Query("SELECT * FROM daily_plans ORDER BY dateEpochDay ASC, id ASC")
+    suspend fun getAllPlansSync(): List<DailyPlanEntity>
 
     @Query("SELECT * FROM daily_plans WHERE hasReminder = 1 AND isCompleted = 0")
     suspend fun getAllTasksWithReminderSync(): List<DailyPlanEntity>
@@ -57,6 +79,9 @@ interface DistractingAppDao {
 
     @Query("SELECT isDistracting FROM distracting_apps WHERE packageName = :pkg LIMIT 1")
     suspend fun isDistracting(pkg: String): Boolean?
+
+    @Query("SELECT isProductive FROM distracting_apps WHERE packageName = :pkg LIMIT 1")
+    suspend fun isProductive(pkg: String): Boolean?
 }
 
 @Dao

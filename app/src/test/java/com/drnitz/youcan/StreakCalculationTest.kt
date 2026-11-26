@@ -112,4 +112,67 @@ class StreakCalculationTest {
         assertEquals(1, result.currentStreak)
         assertEquals(2, result.longestStreak)
     }
+
+    @Test
+    fun past30DaysSummaryPopulatesTopAppName() {
+        val session1 = FocusSessionEntity(
+            startTime = today.atStartOfDay(zoneId).toInstant().toEpochMilli() + 1000L,
+            endTime = today.atStartOfDay(zoneId).toInstant().toEpochMilli() + 1800_000L,
+            durationSeconds = 1800,
+            subject = "Physics",
+            isCompleted = true
+        )
+        val session2 = FocusSessionEntity(
+            startTime = today.atStartOfDay(zoneId).toInstant().toEpochMilli() + 2000_000L,
+            endTime = today.atStartOfDay(zoneId).toInstant().toEpochMilli() + 4000_000L,
+            durationSeconds = 2000,
+            subject = "Calculus",
+            isCompleted = true
+        )
+
+        val result = streakRepo.calculateStreak(
+            sessions = listOf(session1, session2),
+            freezes = emptyList(),
+            dailyGoalMinutes = 60,
+            zoneId = zoneId,
+            today = today
+        )
+
+        val todaySummary = result.past30Days.lastOrNull()
+        org.junit.Assert.assertNotNull(todaySummary)
+        assertEquals("Calculus", todaySummary?.topAppName)
+    }
+
+    @Test
+    fun computeStreakInsightsCalculatesWeeklyComparisonDeltaAndBadgeTier() {
+        // today = Monday 2026-11-02 -> this week has 60m on Monday, last week had 40m on Mon -> +50%
+        val sessions = (0..6).map { offset ->
+            createSession(today.minusDays(offset.toLong()), 60)
+        } + listOf(
+            createSession(today.minusWeeks(1), 40) // Last Monday + 40m (note minusDays(6) is last Tue)
+        )
+        // Wait: today is Mon Nov 2. minusDays(0)=Mon Nov 2 (60m), minusDays(1)=Sun Nov 1 ... minusDays(6)=Tue Oct 27.
+        // So this week = 60m; last week = Tue..Sun (6*60=360m) + Mon Oct 26 (40m) = 400m -> delta = (60-400)/400 = -85%
+        val streak = streakRepo.calculateStreak(
+            sessions = sessions,
+            freezes = emptyList(),
+            dailyGoalMinutes = 60,
+            zoneId = zoneId,
+            today = today
+        )
+        val insights = StreakRepository.computeStreakInsights(
+            sessions = sessions,
+            streakData = streak,
+            zoneId = zoneId,
+            today = today
+        )
+
+        assertEquals(7, insights.currentWeekDays.size)
+        assertEquals("Challenger", insights.currentBadge.title)
+        assertEquals("Builder", insights.nextBadge?.title)
+        assertEquals(7, insights.daysToNextBadge)
+        assertEquals(60, insights.thisWeekTotalMinutes)
+        assertEquals(400, insights.lastWeekTotalMinutes)
+        assertEquals(-85, insights.weekOverWeekDeltaPercent)
+    }
 }

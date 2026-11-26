@@ -7,21 +7,87 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.drnitz.youcan.domain.model.QuoteCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "youcan_prefs")
 
 enum class BackgroundType(val id: String, val displayName: String) {
-    AURORA("aurora", "Northern Aurora"),
     GENTLE_WAVES("waves", "Gentle Waves"),
     SOFT_RAIN("rain", "Soft Rain"),
     DRIFTING_STARS("stars", "Drifting Stars"),
+    PINE_FOREST("pine_forest", "Misty Pine Forest"),
+    ZEN_BAMBOO("zen_bamboo", "Zen Bamboo Grove"),
+    WARM_HEARTH("warm_hearth", "Cozy Hearth Embers"),
+    MATRIX_DIGITAL_RAIN("matrix_rain", "Matrix Digital Rain"),
+    VORTEX_SINGULARITY("vortex", "Cosmic Singularity"),
+    DEEP_SEA_BIOLUMINESCENCE("deep_sea", "Bioluminescent Abyssal"),
     AMOLED("amoled", "True Black AMOLED"),
-    SOLID_SAGE("solid_sage", "Calm Sage"),
+    LIVE_VIDEO("live_video", "Live Video"),
+    CUSTOM_VIDEO("custom_video", "My Video"),
     CUSTOM("custom", "Custom Photo")
+}
+
+enum class ClockStyle(val id: String, val displayName: String, val description: String) {
+    MINIMAL_ZEN("minimal_zen", "Minimal Zen", "Clean typography with subtle breathing focus pulse"),
+    TECHNICAL_STUDIO("technical_studio", "Technical Studio", "Precision 60-tick dial with cycle gauge"),
+    CLASSIC_ANALOG("classic_analog", "Classic Analog", "Watchmaker sweep hand with mechanical markers"),
+    RETRO_FLIP("retro_flip", "Retro Flip", "Tactile split-flap mechanical numeral cards"),
+    HOURGLASS_FLOW("hourglass_flow", "Hourglass Flow", "Organic fluid reservoir with dynamic sand level"),
+    CYBER_HUD("cyber_hud", "Cyber HUD", "Tactical sci-fi anime HUD with cycle brackets and angular telemetry"),
+    PLANETARY_ORBIT("planetary_orbit", "Planetary Orbit", "Celestial orbital clock with orbiting focus moon and sun dial"),
+    BINARY_MATRIX("binary_matrix", "Dot Matrix", "LED dot matrix digital chronograph with luminous segments")
+}
+
+enum class PomodoroTheme(val id: String, val displayName: String, val description: String) {
+    EMBER_INK("ember_ink", "Ember Ink", "Warm graphite ink with a single amber accent — calm, tactile, no purple"),
+    FOREST_SAGE("forest_sage", "Kyoto Sage", "Calming deep pine, sage green, and warm honey"),
+    WARM_TERRACOTTA("warm_terracotta", "Tuscan Clay", "Earthen terracotta, warm cinnamon, and sandstone"),
+    NORDIC_SLATE("nordic_slate", "Nordic Slate", "Subdued midnight steel, ice cyan, and glacial mist"),
+    ESPRESSO_HEARTH("espresso_hearth", "Artisan Roast", "Roasted espresso, creamy caramel, and warm brass"),
+    CYBER_AMBER("cyber_amber", "Amber Terminal", "Warm CRT phosphor amber with tactical dark charcoal"),
+    MINIMAL_MONO("minimal_mono", "Zen Monochrome", "High-contrast graphite, pure ink, and stark parchment"),
+    DRACULA("dracula", "Dracula", "Gothic vampire high-contrast slate with neon purple, cyan, and emerald green (MIT)"),
+    CATPPUCCIN_MOCHA("catppuccin_mocha", "Catppuccin Mocha", "Soothing warm pastel dark cocoa with lavender, sapphire, and peach (MIT)"),
+    TOKYO_NIGHT("tokyo_night", "Tokyo Night", "Midnight cyberpunk downtown Tokyo in deep indigo, electric cyan, and neon magenta (MIT)"),
+    GRUVBOX_DARK("gruvbox_dark", "Gruvbox Retro", "Earthy 1970s warm retro groove with aged parchment, burnt orange, and olive green (MIT)"),
+    SOLARIZED_DARK("solarized_dark", "Solarized Precision", "Mathematically balanced CIELAB color space with iconic solarized cyan, blue, and amber (MIT)"),
+    ROSE_PINE("rose_pine", "Rosé Pine", "Vintage natural minimalism with pine needles, wild strawberry bougainvillea, and warm gold (MIT)"),
+    EVERFOREST("everforest", "Everforest Grove", "Calm natural moss green, warm timber, and soothing earth tones (MIT)"),
+    KANAGAWA_WAVE("kanagawa_wave", "Kanagawa Wave", "Classical Japanese Ukiyo-e aesthetic with sumi ink, wave blue, and autumn maple crimson (MIT)"),
+    SYNTHWAVE_84("synthwave_84", "Synthwave '84", "High-voltage 1980s retro grid with neon fuchsia, laser cyan, and electric sunset orange (MIT)"),
+    MONOKAI_PRO("monokai_pro", "Monokai Pro", "Sublime sharp studio palette with warm charcoal, electric lime, sky blue, and radiant sun yellow (MIT)"),
+    GHIBLI_VALLEY("ghibli_valley", "Ghibli Meadow", "Studio Ghibli lush moss, watercolor cloud white, and meadow amber"),
+    SHINKAI_TWILIGHT("shinkai_twilight", "Shinkai Twilight", "Makoto Shinkai twilight indigo, sunset coral, and shooting star cyan"),
+    NEON_CYBER("neon_cyber", "Cyberpunk Neon", "High-voltage neon vermilion, tactical electric cyan, and deep onyx"),
+    EVANGELION_NERV("evangelion_nerv", "NERV Tactical", "Evangelion emergency amber-orange, warning scarlet, and tactical slate")
+}
+
+enum class NavPosition(val id: String, val displayName: String, val description: String) {
+    AUTO("auto", "Adaptive Auto", "Side rail on wide screens, bottom dock on phones"),
+    LEFT("left", "Left Rail", "Side navigation rail docked on the left"),
+    RIGHT("right", "Right Rail", "Side navigation rail docked on the right"),
+    BOTTOM("bottom", "Bottom Dock", "Floating navigation dock along the bottom")
+}
+
+enum class AmbientSoundType(val id: String, val displayName: String, val description: String) {
+    NONE("none", "Silent", "No ambient soundscape"),
+    BROWN_NOISE("brown_noise", "Brown Noise", "Deep, warm rumble for ADHD and deep reading"),
+    PINK_RAIN("pink_rain", "Soft Rain", "Gentle continuous rainfall frequency spectrum"),
+    FIREPLACE_CRACKLE("fireplace_crackle", "Fireplace", "Warm crackling hearth and soothing embers"),
+    NIGHT_CRICKETS("night_crickets", "Night Crickets", "Soothing summer crickets and evening breeze"),
+    BINAURAL_40HZ("binaural_40hz", "40Hz Gamma Flow", "Stereo gamma wave binaural beat for peak focus"),
+    CLOCK_TICK("clock_tick", "Mechanical Tick", "Gentle rhythmic clock cadence for pacing")
+}
+
+enum class ThemeStyle(val id: String, val title: String, val description: String) {
+    MONOCHROME("monochrome", "Monochrome", "Obsidian & paper white with soft borders and soft corners"),
+    CLAYMORPHISM("claymorphism", "Claymorphism", "3D soft inflated surfaces with inner highlights"),
+    NEUMORPHISM("neumorphism", "Neumorphism", "Soft-corner dual light-source bevel extrusions")
 }
 
 data class UserPreferences(
@@ -30,8 +96,10 @@ data class UserPreferences(
     val longBreakMinutes: Int = 15,
     val cyclesBeforeLongBreak: Int = 4,
     val dailyStudyGoalMinutes: Int = 120,
-    val backgroundType: BackgroundType = BackgroundType.AURORA,
+    val backgroundType: BackgroundType = BackgroundType.GENTLE_WAVES,
     val customWallpaperUri: String = "",
+    val customVideoUri: String = "",
+    val liveWallpaperId: String = "rain_night_window",
     val wallpaperBlurRadius: Float = 10f,
     val wallpaperDimAlpha: Float = 0.4f,
     val soundAlertEnabled: Boolean = true,
@@ -39,8 +107,36 @@ data class UserPreferences(
     val floatingDockEnabled: Boolean = false,
     val islandPillEnabled: Boolean = false,
     val amoledModeEnabled: Boolean = false,
-    val reducedMotionOverride: Boolean = false
-)
+    val reducedMotionOverride: Boolean = false,
+    val focusScreensaverEnabled: Boolean = true,
+    val clockStyle: ClockStyle = ClockStyle.MINIMAL_ZEN,
+    val pomodoroTheme: PomodoroTheme = PomodoroTheme.EMBER_INK,
+    val quoteCategory: QuoteCategory = QuoteCategory.GENERAL,
+    val navPosition: NavPosition = NavPosition.AUTO,
+    val ambientSoundType: AmbientSoundType = AmbientSoundType.NONE,
+    val ambientSoundVolume: Float = 0.6f,
+    val studyRoomModeEnabled: Boolean = false,
+    val deskLampOn: Boolean = true,
+    val appBlockerEnabled: Boolean = false,
+    val blockDuringFocusOnly: Boolean = false,
+    val emergencyPassEnabled: Boolean = true,
+    val showQuoteOnBlock: Boolean = true,
+    val themeStyle: ThemeStyle = ThemeStyle.CLAYMORPHISM,
+    val darkMode: String = "system",
+    val neuralAsrEnabled: Boolean = true,
+    val selectedMascotId: Long = 1L,
+    val hasCompletedMascotOnboarding: Boolean = false,
+    val showMascotOnTimer: Boolean = false,
+    val showMascotOnBlocker: Boolean = true,
+    val showMascotInNotifications: Boolean = false
+) {
+    val isDarkMode: Boolean?
+        get() = when (darkMode) {
+            "dark" -> true
+            "light" -> false
+            else -> null
+        }
+}
 
 class AppPreferences(private val context: Context) {
 
@@ -52,6 +148,8 @@ class AppPreferences(private val context: Context) {
         val DAILY_GOAL_MINUTES = intPreferencesKey("daily_goal_minutes")
         val BACKGROUND_TYPE = stringPreferencesKey("background_type")
         val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
+        val CUSTOM_VIDEO_URI = stringPreferencesKey("custom_video_uri")
+        val LIVE_WALLPAPER_ID = stringPreferencesKey("live_wallpaper_id")
         val WALLPAPER_BLUR = floatPreferencesKey("wallpaper_blur")
         val WALLPAPER_DIM = floatPreferencesKey("wallpaper_dim")
         val SOUND_ALERT = booleanPreferencesKey("sound_alert")
@@ -60,11 +158,49 @@ class AppPreferences(private val context: Context) {
         val ISLAND_PILL = booleanPreferencesKey("island_pill")
         val AMOLED_MODE = booleanPreferencesKey("amoled_mode")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        val FOCUS_SCREENSAVER = booleanPreferencesKey("focus_screensaver")
+        val CLOCK_STYLE = stringPreferencesKey("clock_style")
+        val POMODORO_THEME = stringPreferencesKey("pomodoro_theme")
+        val QUOTE_CATEGORY = stringPreferencesKey("quote_category")
+        val NAV_POSITION = stringPreferencesKey("nav_position")
+        val AMBIENT_SOUND_TYPE = stringPreferencesKey("ambient_sound_type")
+        val AMBIENT_SOUND_VOLUME = floatPreferencesKey("ambient_sound_volume")
+        val STUDY_ROOM_MODE = booleanPreferencesKey("study_room_mode")
+        val THEME_STYLE = stringPreferencesKey("theme_style")
+        val DESK_LAMP_ON = booleanPreferencesKey("desk_lamp_on")
+        val DESIGN_REFRESH_EMBER = booleanPreferencesKey("design_refresh_ember")
+        val APP_BLOCKER_ENABLED = booleanPreferencesKey("app_blocker_enabled")
+        val BLOCK_DURING_FOCUS_ONLY = booleanPreferencesKey("block_during_focus_only")
+        val EMERGENCY_PASS_ENABLED = booleanPreferencesKey("emergency_pass_enabled")
+        val SHOW_QUOTE_ON_BLOCK = booleanPreferencesKey("show_quote_on_block")
+        val BLOCKER_DEFAULTS_MIGRATED = booleanPreferencesKey("blocker_defaults_migrated_v2")
+        val DARK_MODE = stringPreferencesKey("dark_mode")
+        val NEURAL_ASR_ENABLED = booleanPreferencesKey("neural_asr_enabled")
+        val WHISPER_DEFAULT_MIGRATED = booleanPreferencesKey("whisper_default_migrated_v1")
+        val SELECTED_MASCOT_ID = longPreferencesKey("selected_mascot_id")
+        val MASCOT_ONBOARDING_DONE = booleanPreferencesKey("mascot_onboarding_done")
+        val SHOW_MASCOT_ON_TIMER = booleanPreferencesKey("show_mascot_on_timer")
+        val SHOW_MASCOT_ON_BLOCKER = booleanPreferencesKey("show_mascot_on_blocker")
+        val SHOW_MASCOT_IN_NOTIFICATIONS = booleanPreferencesKey("show_mascot_in_notifications")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
-        val bgTypeStr = prefs[Keys.BACKGROUND_TYPE] ?: BackgroundType.AURORA.id
-        val bgType = BackgroundType.entries.find { it.id == bgTypeStr } ?: BackgroundType.AURORA
+        val bgTypeStr = prefs[Keys.BACKGROUND_TYPE] ?: BackgroundType.GENTLE_WAVES.id
+        val bgType = BackgroundType.entries.find { it.id == bgTypeStr } ?: BackgroundType.GENTLE_WAVES
+        val clockStyleStr = prefs[Keys.CLOCK_STYLE] ?: ClockStyle.MINIMAL_ZEN.id
+        val clockStyle = ClockStyle.entries.find { it.id == clockStyleStr } ?: ClockStyle.MINIMAL_ZEN
+        val pomoThemeStr = prefs[Keys.POMODORO_THEME] ?: PomodoroTheme.EMBER_INK.id
+        val pomoTheme = PomodoroTheme.entries.find { it.id == pomoThemeStr } ?: PomodoroTheme.EMBER_INK
+        val quoteCategoryStr = prefs[Keys.QUOTE_CATEGORY] ?: QuoteCategory.GENERAL.id
+        val quoteCategory = QuoteCategory.fromId(quoteCategoryStr)
+        val navPositionStr = prefs[Keys.NAV_POSITION] ?: NavPosition.AUTO.id
+        val navPosition = NavPosition.entries.find { it.id == navPositionStr } ?: NavPosition.AUTO
+        val ambientSoundTypeStr = prefs[Keys.AMBIENT_SOUND_TYPE] ?: AmbientSoundType.NONE.id
+        val ambientSoundType = AmbientSoundType.entries.find { it.id == ambientSoundTypeStr } ?: AmbientSoundType.NONE
+        val ambientSoundVolume = prefs[Keys.AMBIENT_SOUND_VOLUME] ?: 0.6f
+        val themeStyleStr = prefs[Keys.THEME_STYLE] ?: ThemeStyle.CLAYMORPHISM.id
+        val themeStyle = ThemeStyle.entries.find { it.id == themeStyleStr } ?: ThemeStyle.CLAYMORPHISM
+
         UserPreferences(
             focusDurationMinutes = prefs[Keys.FOCUS_MINUTES] ?: 25,
             shortBreakMinutes = prefs[Keys.SHORT_BREAK_MINUTES] ?: 5,
@@ -73,6 +209,8 @@ class AppPreferences(private val context: Context) {
             dailyStudyGoalMinutes = prefs[Keys.DAILY_GOAL_MINUTES] ?: 120,
             backgroundType = bgType,
             customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI] ?: "",
+            customVideoUri = prefs[Keys.CUSTOM_VIDEO_URI] ?: "",
+            liveWallpaperId = prefs[Keys.LIVE_WALLPAPER_ID] ?: "rain_night_window",
             wallpaperBlurRadius = prefs[Keys.WALLPAPER_BLUR] ?: 10f,
             wallpaperDimAlpha = prefs[Keys.WALLPAPER_DIM] ?: 0.4f,
             soundAlertEnabled = prefs[Keys.SOUND_ALERT] ?: true,
@@ -80,8 +218,80 @@ class AppPreferences(private val context: Context) {
             floatingDockEnabled = prefs[Keys.FLOATING_DOCK] ?: false,
             islandPillEnabled = prefs[Keys.ISLAND_PILL] ?: false,
             amoledModeEnabled = prefs[Keys.AMOLED_MODE] ?: false,
-            reducedMotionOverride = prefs[Keys.REDUCED_MOTION] ?: false
+            reducedMotionOverride = prefs[Keys.REDUCED_MOTION] ?: false,
+            focusScreensaverEnabled = prefs[Keys.FOCUS_SCREENSAVER] ?: true,
+            clockStyle = clockStyle,
+            pomodoroTheme = pomoTheme,
+            quoteCategory = quoteCategory,
+            navPosition = navPosition,
+            ambientSoundType = ambientSoundType,
+            ambientSoundVolume = ambientSoundVolume,
+            studyRoomModeEnabled = prefs[Keys.STUDY_ROOM_MODE] ?: false,
+            deskLampOn = prefs[Keys.DESK_LAMP_ON] ?: true,
+            appBlockerEnabled = prefs[Keys.APP_BLOCKER_ENABLED] ?: false,
+            blockDuringFocusOnly = prefs[Keys.BLOCK_DURING_FOCUS_ONLY] ?: false,
+            emergencyPassEnabled = prefs[Keys.EMERGENCY_PASS_ENABLED] ?: true,
+            showQuoteOnBlock = prefs[Keys.SHOW_QUOTE_ON_BLOCK] ?: true,
+            themeStyle = themeStyle,
+            darkMode = prefs[Keys.DARK_MODE] ?: "system",
+            neuralAsrEnabled = if (prefs[Keys.WHISPER_DEFAULT_MIGRATED] == true) {
+                prefs[Keys.NEURAL_ASR_ENABLED] ?: true
+            } else {
+                true
+            },
+            selectedMascotId = prefs[Keys.SELECTED_MASCOT_ID] ?: 1L,
+            hasCompletedMascotOnboarding = prefs[Keys.MASCOT_ONBOARDING_DONE] ?: false,
+            showMascotOnTimer = prefs[Keys.SHOW_MASCOT_ON_TIMER] ?: false,
+            showMascotOnBlocker = prefs[Keys.SHOW_MASCOT_ON_BLOCKER] ?: true,
+            showMascotInNotifications = prefs[Keys.SHOW_MASCOT_IN_NOTIFICATIONS] ?: false
         )
+    }
+
+    suspend fun setDarkMode(mode: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DARK_MODE] = mode
+        }
+    }
+
+    suspend fun setDarkMode(isDark: Boolean) {
+        setDarkMode(if (isDark) "dark" else "light")
+    }
+
+    suspend fun setNeuralAsrEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NEURAL_ASR_ENABLED] = enabled
+            prefs[Keys.WHISPER_DEFAULT_MIGRATED] = true
+        }
+    }
+
+    suspend fun setSelectedMascotId(mascotId: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SELECTED_MASCOT_ID] = mascotId
+        }
+    }
+
+    suspend fun setMascotOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MASCOT_ONBOARDING_DONE] = completed
+        }
+    }
+
+    suspend fun setShowMascotOnTimer(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SHOW_MASCOT_ON_TIMER] = enabled
+        }
+    }
+
+    suspend fun setShowMascotOnBlocker(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SHOW_MASCOT_ON_BLOCKER] = enabled
+        }
+    }
+
+    suspend fun setShowMascotInNotifications(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SHOW_MASCOT_IN_NOTIFICATIONS] = enabled
+        }
     }
 
     suspend fun updateTimerDurations(focus: Int, shortBreak: Int, longBreak: Int, cycles: Int) {
@@ -109,9 +319,22 @@ class AppPreferences(private val context: Context) {
     ) {
         context.dataStore.edit { prefs ->
             prefs[Keys.BACKGROUND_TYPE] = type.id
-            if (customUri.isNotEmpty()) prefs[Keys.CUSTOM_WALLPAPER_URI] = customUri
+            if (customUri.isNotEmpty()) {
+                if (type == BackgroundType.CUSTOM_VIDEO) {
+                    prefs[Keys.CUSTOM_VIDEO_URI] = customUri
+                } else {
+                    prefs[Keys.CUSTOM_WALLPAPER_URI] = customUri
+                }
+            }
             prefs[Keys.WALLPAPER_BLUR] = blur
             prefs[Keys.WALLPAPER_DIM] = dim
+        }
+    }
+
+    suspend fun selectLiveWallpaper(presetId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.BACKGROUND_TYPE] = BackgroundType.LIVE_VIDEO.id
+            prefs[Keys.LIVE_WALLPAPER_ID] = presetId
         }
     }
 
@@ -141,9 +364,130 @@ class AppPreferences(private val context: Context) {
         runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(context) }
     }
 
+    suspend fun setFocusScreensaverEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FOCUS_SCREENSAVER] = enabled
+        }
+    }
+
     suspend fun setReducedMotion(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.REDUCED_MOTION] = enabled
         }
+    }
+
+    suspend fun setClockStyle(style: ClockStyle) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CLOCK_STYLE] = style.id
+        }
+    }
+
+    suspend fun setPomodoroTheme(theme: PomodoroTheme) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.POMODORO_THEME] = theme.id
+        }
+        runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(context) }
+    }
+
+    suspend fun setQuoteCategory(category: QuoteCategory) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.QUOTE_CATEGORY] = category.id
+        }
+        runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(context) }
+    }
+
+    suspend fun setNavPosition(position: NavPosition) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NAV_POSITION] = position.id
+        }
+    }
+
+    suspend fun setThemeStyle(style: ThemeStyle) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.THEME_STYLE] = style.id
+        }
+        runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(context) }
+    }
+
+    suspend fun setAmbientSound(type: AmbientSoundType, volume: Float? = null) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AMBIENT_SOUND_TYPE] = type.id
+            if (volume != null) {
+                prefs[Keys.AMBIENT_SOUND_VOLUME] = volume
+            }
+        }
+    }
+
+    suspend fun setAmbientSoundVolume(volume: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AMBIENT_SOUND_VOLUME] = volume
+        }
+    }
+
+    suspend fun setStudyRoomMode(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.STUDY_ROOM_MODE] = enabled
+        }
+    }
+
+    suspend fun setDeskLampOn(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DESK_LAMP_ON] = enabled
+        }
+    }
+
+    suspend fun setAppBlockerEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_BLOCKER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setBlockDuringFocusOnly(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.BLOCK_DURING_FOCUS_ONLY] = enabled
+        }
+    }
+
+    suspend fun setEmergencyPassEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.EMERGENCY_PASS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setShowQuoteOnBlock(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SHOW_QUOTE_ON_BLOCK] = enabled
+        }
+    }
+
+    /**
+     * One-shot refresh of the visual identity: devices that were sitting on one of the
+     * loud "AI purple" palettes get moved to Ember Ink once, then never again.
+     */
+    suspend fun applyEmberRefreshIfNeeded() {
+        context.dataStore.edit { prefs ->
+            if (prefs[Keys.DESIGN_REFRESH_EMBER] == true) return@edit
+            prefs[Keys.DESIGN_REFRESH_EMBER] = true
+        }
+        runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(context) }
+    }
+
+    suspend fun applyBlockerDefaultsMigrationIfNeeded() {
+        context.dataStore.edit { prefs ->
+            if (prefs[Keys.BLOCKER_DEFAULTS_MIGRATED] == true) return@edit
+            // Ensure Distraction Shield blocks whenever enabled without requiring a study timer
+            prefs[Keys.BLOCK_DURING_FOCUS_ONLY] = false
+            prefs[Keys.BLOCKER_DEFAULTS_MIGRATED] = true
+        }
+    }
+
+    private companion object {
+        val LEGACY_PURPLE_THEMES = setOf(
+            "catppuccin_mocha",
+            "dracula",
+            "tokyo_night",
+            "synthwave_84",
+            "shinkai_twilight"
+        )
     }
 }

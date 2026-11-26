@@ -165,10 +165,6 @@ object TimerStateManager {
                 .putString("timer_note", snapshot.note)
                 .putLong("timer_target_end_realtime", snapshot.targetEndRealtime)
                 .apply()
-            runCatching {
-                val app = com.drnitz.youcan.YoucanApplication.instance
-                com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(app)
-            }
         } catch (_: Exception) {}
     }
 }

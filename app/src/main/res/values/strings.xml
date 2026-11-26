@@ -30,8 +30,10 @@
     <string name="widget_custom_desc">Customizable widget with single or split combo layouts and themes</string>
     <string name="widget_timer_name">Live Focus Timer (2x2)</string>
     <string name="widget_timer_desc">Quick start, pause, resume, and track active study timers</string>
-    <string name="widget_tasks_name">Tasks &amp; Reminders (3x2)</string>
+    <string name="widget_tasks_name">Tasks &amp; Checklists (3x2)</string>
     <string name="widget_tasks_desc">Today\'s study checklist with reminder badges and quick checkoff</string>
+    <string name="widget_reminders_name">Study Reminders (2x2)</string>
+    <string name="widget_reminders_desc">Scheduled study alarms and reminders with direct toggle control</string>
     <string name="widget_dashboard_name">Study Dashboard Combo (4x2)</string>
     <string name="widget_dashboard_desc">Dual-split dashboard with live timer controls and study tasks side-by-side</string>
     <string name="widget_countdown_name">Exam Countdowns (2x2)</string>
@@ -44,4 +46,8 @@
     <string name="widget_quote_desc">Motivational quote of the day with quick refresh</string>
     <string name="widget_usage_name">Digital Balance (2x2)</string>
     <string name="widget_usage_desc">Screen time today and app usage summary</string>
+
+    <!-- Live Wallpaper -->
+    <string name="live_wallpaper_name">Youcan Focus Ambiance</string>
+    <string name="live_wallpaper_desc">Serene animated study scenes synced with your Youcan focus theme and live timer</string>
 </resources>

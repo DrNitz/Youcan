@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.drnitz.youcan.MainActivity
 import com.drnitz.youcan.R
 import com.drnitz.youcan.YoucanApplication
+import com.drnitz.youcan.core.util.PermissionHelper
 import com.drnitz.youcan.data.repository.SessionRepository
 import com.drnitz.youcan.domain.model.TimerPhase
 import com.drnitz.youcan.domain.model.TimerSnapshot
@@ -56,7 +57,8 @@ class FocusTimerService : Service() {
             ACTION_START -> {
                 val subject = intent?.getStringExtra(EXTRA_SUBJECT) ?: "General Study"
                 val note = intent?.getStringExtra(EXTRA_NOTE) ?: ""
-                startTimer(subject, note)
+                val customMinutes = intent?.getIntExtra(EXTRA_MINUTES, -1) ?: -1
+                startTimer(subject, note, if (customMinutes > 0) customMinutes else null)
             }
             ACTION_PAUSE -> pauseTimer()
             ACTION_RESUME -> resumeTimer()
@@ -87,13 +89,23 @@ class FocusTimerService : Service() {
         }
     }
 
-    private fun startTimer(subject: String, note: String) {
+    private fun startTimer(subject: String, note: String, customMinutes: Int? = null) {
         serviceScope.launch {
             val userPrefs = app.preferences.userPreferencesFlow.first()
-            val defaultDurationSeconds = userPrefs.focusDurationMinutes * 60
+            val defaultDurationSeconds = if (customMinutes != null && customMinutes > 0) {
+                customMinutes * 60
+            } else {
+                userPrefs.focusDurationMinutes * 60
+            }
             sessionStartTimeMillis = System.currentTimeMillis()
             val current = TimerStateManager.snapshot.value
-            val totalSeconds = if (current.totalSeconds > 0) current.totalSeconds else defaultDurationSeconds
+            val totalSeconds = if (customMinutes != null && customMinutes > 0) {
+                customMinutes * 60
+            } else if (current.totalSeconds > 0) {
+                current.totalSeconds
+            } else {
+                defaultDurationSeconds
+            }
             val targetEnd = if (current.status == TimerStatus.RUNNING && current.targetEndRealtime > SystemClock.elapsedRealtime()) {
                 current.targetEndRealtime
             } else {
@@ -115,7 +127,14 @@ class FocusTimerService : Service() {
             )
 
             promoteToForeground()
-            com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(this@FocusTimerService)
+
+            if (userPrefs.appBlockerEnabled &&
+                PermissionHelper.hasOverlayPermission(this@FocusTimerService) &&
+                PermissionHelper.hasUsageStatsPermission(this@FocusTimerService)
+            ) {
+                com.drnitz.youcan.service.blocker.AppBlockerService.start(this@FocusTimerService)
+            }
+
             runTimerLoop()
         }
     }
@@ -136,7 +155,17 @@ class FocusTimerService : Service() {
             )
         )
         promoteToForeground()
-        com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(this@FocusTimerService)
+
+        serviceScope.launch {
+            val userPrefs = app.preferences.userPreferencesFlow.first()
+            if (userPrefs.appBlockerEnabled &&
+                PermissionHelper.hasOverlayPermission(this@FocusTimerService) &&
+                PermissionHelper.hasUsageStatsPermission(this@FocusTimerService)
+            ) {
+                com.drnitz.youcan.service.blocker.AppBlockerService.start(this@FocusTimerService)
+            }
+        }
+
         runTimerLoop()
     }
 
@@ -158,7 +187,6 @@ class FocusTimerService : Service() {
             )
         )
         updateNotification()
-        com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(this@FocusTimerService)
     }
 
     private fun stopTimer() {
@@ -186,7 +214,6 @@ class FocusTimerService : Service() {
                     isCompleted = false,
                     isManual = false
                 )
-                com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(this@FocusTimerService)
             }
         }
 
@@ -197,7 +224,14 @@ class FocusTimerService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.cancel(NOTIFICATION_ID)
-        com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(this@FocusTimerService)
+
+        serviceScope.launch {
+            val userPrefs = app.preferences.userPreferencesFlow.first()
+            if (userPrefs.blockDuringFocusOnly) {
+                com.drnitz.youcan.service.blocker.AppBlockerService.stop(this@FocusTimerService)
+            }
+        }
+
         stopSelf()
     }
 
@@ -401,10 +435,21 @@ class FocusTimerService : Service() {
 
         fun isRunning(): Boolean = activeService != null
 
-        fun startTimer(context: Context, subject: String = "General Study", note: String = "") {
+        fun startTimer(
+            context: Context,
+            subject: String = "General Study",
+            note: String = "",
+            customDurationMinutes: Int? = null
+        ) {
             TimerStateManager.init(context)
             val current = TimerStateManager.getSnapshot(context)
-            val totalSeconds = if (current.totalSeconds > 0) current.totalSeconds else (25 * 60)
+            val totalSeconds = if (customDurationMinutes != null && customDurationMinutes > 0) {
+                customDurationMinutes * 60
+            } else if (current.totalSeconds > 0) {
+                current.totalSeconds
+            } else {
+                25 * 60
+            }
             val targetEnd = SystemClock.elapsedRealtime() + (totalSeconds * 1000L)
 
             TimerStateManager.updateSnapshot(
@@ -425,13 +470,15 @@ class FocusTimerService : Service() {
                 action = ACTION_START
                 putExtra(EXTRA_SUBJECT, subject)
                 putExtra(EXTRA_NOTE, note)
+                if (customDurationMinutes != null && customDurationMinutes > 0) {
+                    putExtra(EXTRA_MINUTES, customDurationMinutes)
+                }
             }
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 android.util.Log.e("FocusTimerService", "Failed to start service from startTimer", e)
             }
-            com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(context)
         }
 
         fun pauseTimer(context: Context) {
@@ -454,7 +501,6 @@ class FocusTimerService : Service() {
                         targetEndRealtime = 0L
                     )
                 )
-                com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(context)
             }
         }
 
@@ -480,7 +526,6 @@ class FocusTimerService : Service() {
                 } catch (e: Exception) {
                     android.util.Log.e("FocusTimerService", "Failed to start service from resumeTimer", e)
                 }
-                com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(context)
             }
         }
 
@@ -504,7 +549,6 @@ class FocusTimerService : Service() {
                 )
             )
             activeService?.updateNotification()
-            com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(context)
         }
 
         fun stopTimer(context: Context) {
@@ -520,7 +564,6 @@ class FocusTimerService : Service() {
                     val intent = Intent(context, FocusTimerService::class.java).apply { action = ACTION_STOP }
                     context.stopService(intent)
                 } catch (_: Exception) {}
-                com.drnitz.youcan.widget.WidgetUpdateHelper.updateTimerWidgets(context)
             }
         }
 

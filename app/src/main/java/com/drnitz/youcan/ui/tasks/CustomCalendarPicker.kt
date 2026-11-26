@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +43,7 @@ import java.util.Locale
 @Composable
 fun CustomCalendarPickerDialog(
     initialDate: LocalDate = LocalDate.now(),
+    scheduledEpochDays: Set<Long> = emptySet(),
     onDateSelected: (LocalDate) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -50,13 +53,68 @@ fun CustomCalendarPickerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(
-                text = "Select Task Date",
-                style = MaterialTheme.typography.titleMedium
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Select Date",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                Surface(
+                    onClick = {
+                        val today = LocalDate.now()
+                        selectedDate = today
+                        currentMonth = YearMonth.from(today)
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "Today",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
+                // Year quick-jump bar for browsing past years and future schedules smoothly
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { currentMonth = currentMonth.minusYears(1) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = "Previous Year",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = "${currentMonth.year}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    IconButton(
+                        onClick = { currentMonth = currentMonth.plusYears(1) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Next Year",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 // Month navigator
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -67,9 +125,8 @@ fun CustomCalendarPickerDialog(
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous Month")
                     }
                     Text(
-                        text = "${currentMonth.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${currentMonth.year}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        text = currentMonth.month.getDisplayName(TextStyle.FULL, Locale.getDefault()),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     IconButton(onClick = { currentMonth = currentMonth.plusMonths(1) }) {
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next Month")
@@ -98,9 +155,8 @@ fun CustomCalendarPickerDialog(
 
                 // Month days grid
                 val firstDayOfMonth = currentMonth.atDay(1)
-                val dayOfWeekOffset = (firstDayOfMonth.dayOfWeek.value - 1) // 0 for Monday
+                val dayOfWeekOffset = (firstDayOfMonth.dayOfWeek.value - 1)
                 val lengthOfMonth = currentMonth.lengthOfMonth()
-
                 val totalCells = ((dayOfWeekOffset + lengthOfMonth + 6) / 7) * 7
 
                 for (row in 0 until (totalCells / 7)) {
@@ -115,30 +171,48 @@ fun CustomCalendarPickerDialog(
                                 val date = currentMonth.atDay(dayNum)
                                 val isSelected = date == selectedDate
                                 val isToday = date == LocalDate.now()
+                                val hasPlans = scheduledEpochDays.contains(date.toEpochDay())
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                isSelected -> MaterialTheme.colorScheme.primary
-                                                isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                                                else -> androidx.compose.ui.graphics.Color.Transparent
-                                            }
-                                        )
-                                        .clickable { selectedDate = date },
-                                    contentAlignment = Alignment.Center
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Text(
-                                        text = "$dayNum",
-                                        fontSize = 13.sp,
-                                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    isSelected -> MaterialTheme.colorScheme.primary
+                                                    isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                                    else -> Color.Transparent
+                                                }
+                                            )
+                                            .clickable { selectedDate = date },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$dayNum",
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 1.dp)
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (hasPlans) {
+                                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                                                } else {
+                                                    Color.Transparent
+                                                }
+                                            )
                                     )
                                 }
                             } else {
-                                Spacer(modifier = Modifier.size(36.dp))
+                                Spacer(modifier = Modifier.size(34.dp))
                             }
                         }
                     }

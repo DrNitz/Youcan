@@ -9,10 +9,11 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
@@ -37,7 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +53,15 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
@@ -66,6 +72,8 @@ import com.drnitz.youcan.R
 import com.drnitz.youcan.YoucanApplication
 import com.drnitz.youcan.core.designsystem.YoucanTheme
 import com.drnitz.youcan.core.util.PermissionHelper
+import com.drnitz.youcan.data.preferences.UserPreferences
+import com.drnitz.youcan.domain.model.TimerPhase
 import com.drnitz.youcan.domain.model.TimerSnapshot
 import com.drnitz.youcan.domain.model.TimerStatus
 import com.drnitz.youcan.service.timer.FocusTimerService
@@ -90,6 +98,7 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
 
     override fun onCreate() {
         super.onCreate()
+        _isServiceRunning.value = true
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -138,7 +147,12 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             gravity = Gravity.TOP or Gravity.START
             x = 40
             y = 200
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
+
+        val app = application as YoucanApplication
 
         overlayComposeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@FloatingOverlayService)
@@ -146,19 +160,50 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             setViewTreeSavedStateRegistryOwner(this@FloatingOverlayService)
 
             setContent {
-                YoucanTheme {
-                    val snapshot by TimerStateManager.snapshot.collectAsState()
+                val userPrefs by app.preferences.userPreferencesFlow.collectAsStateWithLifecycle(UserPreferences())
+
+                LaunchedEffect(userPrefs.islandPillEnabled) {
+                    val lp = this@FloatingOverlayService.layoutParams
+                    if (userPrefs.islandPillEnabled) {
+                        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                        lp.x = 0
+                        lp.y = 8
+                    } else {
+                        lp.gravity = Gravity.TOP or Gravity.START
+                        lp.x = 40
+                        lp.y = 200
+                    }
+                    windowManager?.updateViewLayout(this@apply, lp)
+                }
+
+                YoucanTheme(
+                    amoled = userPrefs.amoledModeEnabled,
+                    pomodoroTheme = userPrefs.pomodoroTheme,
+                    themeStyle = userPrefs.themeStyle
+                ) {
+                    val snapshot by TimerStateManager.snapshot.collectAsStateWithLifecycle()
+                    val openApp: () -> Unit = {
+                        val intent = Intent(this@FloatingOverlayService, com.drnitz.youcan.MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        }
+                        this@FloatingOverlayService.startActivity(intent)
+                    }
+
                     FloatingDockContent(
                         snapshot = snapshot,
+                        isIslandMode = userPrefs.islandPillEnabled,
                         onDrag = { dx, dy ->
-                            this@FloatingOverlayService.layoutParams.x += dx.roundToInt()
-                            this@FloatingOverlayService.layoutParams.y += dy.roundToInt()
-                            windowManager?.updateViewLayout(this@apply, this@FloatingOverlayService.layoutParams)
+                            if (!userPrefs.islandPillEnabled) {
+                                this@FloatingOverlayService.layoutParams.x += dx.roundToInt()
+                                this@FloatingOverlayService.layoutParams.y += dy.roundToInt()
+                                windowManager?.updateViewLayout(this@apply, this@FloatingOverlayService.layoutParams)
+                            }
                         },
                         onClose = { stopSelf() },
                         onPause = { FocusTimerService.pauseTimer(this@FloatingOverlayService) },
                         onResume = { FocusTimerService.resumeTimer(this@FloatingOverlayService) },
-                        onStop = { FocusTimerService.stopTimer(this@FloatingOverlayService) }
+                        onStop = { FocusTimerService.stopTimer(this@FloatingOverlayService) },
+                        onOpenApp = openApp
                     )
                 }
             }
@@ -177,6 +222,7 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
     }
 
     override fun onDestroy() {
+        _isServiceRunning.value = false
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -193,6 +239,10 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
 
     companion object {
         const val NOTIFICATION_ID = 2002
+        private val _isServiceRunning = MutableStateFlow(false)
+        val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
+
+        fun isRunning(): Boolean = _isServiceRunning.value
 
         fun start(context: Context) {
             val intent = Intent(context, FloatingOverlayService::class.java)
@@ -205,6 +255,7 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
 
         fun stop(context: Context) {
             context.stopService(Intent(context, FloatingOverlayService::class.java))
+            _isServiceRunning.value = false
         }
     }
 }
@@ -212,11 +263,13 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
 @Composable
 fun FloatingDockContent(
     snapshot: TimerSnapshot,
+    isIslandMode: Boolean,
     onDrag: (dx: Float, dy: Float) -> Unit,
     onClose: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onOpenApp: () -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -224,8 +277,19 @@ fun FloatingDockContent(
     val secs = snapshot.remainingSeconds % 60
     val timeFormatted = String.format("%02d:%02d", mins, secs)
 
-    Box(
-        modifier = Modifier
+    val phaseColor = when (snapshot.phase) {
+        TimerPhase.FOCUS -> Color(0xFF7EB09B)
+        TimerPhase.SHORT_BREAK -> Color(0xFF689FB8)
+        TimerPhase.LONG_BREAK -> Color(0xFF9B87BA)
+    }
+
+    val containerModifier = if (isIslandMode) {
+        Modifier
+            .clip(if (isExpanded) RoundedCornerShape(24.dp) else CircleShape)
+            .background(Color.Black)
+            .padding(horizontal = if (isExpanded) 14.dp else 10.dp, vertical = if (isExpanded) 12.dp else 6.dp)
+    } else {
+        Modifier
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -235,119 +299,142 @@ fun FloatingDockContent(
             .clip(RoundedCornerShape(24.dp))
             .background(Color(0xE6141A17))
             .padding(8.dp)
-    ) {
-        if (!isExpanded) {
-            // Compact pill view
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clickable { isExpanded = true }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (snapshot.status == TimerStatus.RUNNING) Color(0xFF7EB09B) else Color(0xFFE2B774)
-                        )
-                )
-                Text(
-                    text = timeFormatted,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = Color.White
-                )
-            }
-        } else {
-            // Expanded dock controls
-            Column(
-                modifier = Modifier.padding(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+    }
+
+    Box(modifier = containerModifier) {
+        AnimatedContent(
+            targetState = isExpanded,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "dock_expand"
+        ) { expanded ->
+            if (!expanded) {
+                // Compact pill view (camera cutout punch hole or draggable bubble)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.width(170.dp)
+                    modifier = Modifier
+                        .clickable { isExpanded = true }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = snapshot.phase.displayName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF7EB09B)
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (snapshot.status == TimerStatus.RUNNING) phaseColor else Color(0xFFE2B774)
+                            )
                     )
-                    IconButton(
-                        onClick = { isExpanded = false },
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Collapse",
-                            tint = Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Text(
+                        text = timeFormatted,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        color = Color.White
+                    )
                 }
+            } else {
+                // Expanded controls card
+                Column(
+                    modifier = Modifier.padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.width(180.dp)
+                    ) {
+                        Text(
+                            text = snapshot.phase.displayName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = phaseColor
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onOpenApp,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInFull,
+                                    contentDescription = "Open YouCan",
+                                    tint = Color.White.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { isExpanded = false },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Collapse",
+                                    tint = Color.White.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                Text(
-                    text = timeFormatted,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
-                    color = Color.White
-                )
+                    Text(
+                        text = timeFormatted,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
+                        color = Color.White,
+                        modifier = Modifier.clickable(onClick = onOpenApp)
+                    )
 
-                Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
-                Text(
-                    text = snapshot.subject,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.7f),
-                    maxLines = 1
-                )
+                    Text(
+                        text = snapshot.subject,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.7f),
+                        maxLines = 1
+                    )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (snapshot.status == TimerStatus.RUNNING) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (snapshot.status == TimerStatus.RUNNING) {
+                            IconButton(
+                                onClick = onPause,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.2f))
+                            ) {
+                                Icon(Icons.Rounded.Pause, contentDescription = "Pause", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onResume,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(phaseColor)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume", tint = Color(0xFF141A17), modifier = Modifier.size(20.dp))
+                            }
+                        }
+
                         IconButton(
-                            onClick = onPause,
+                            onClick = onStop,
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.2f))
                         ) {
-                            Icon(Icons.Rounded.Pause, contentDescription = "Pause", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
-                    } else {
+
                         IconButton(
-                            onClick = onResume,
+                            onClick = onClose,
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF7EB09B))
+                                .background(Color.White.copy(alpha = 0.1f))
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume", tint = Color(0xFF141A17), modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss Dock", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
-                    }
-
-                    IconButton(
-                        onClick = onStop,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.2f))
-                    ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.1f))
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss Dock", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }
