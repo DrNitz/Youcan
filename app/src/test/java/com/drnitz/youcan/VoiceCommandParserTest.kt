@@ -20,11 +20,21 @@ class VoiceCommandParserTest {
 
     @Test
     fun startTimerUriParsesParameters() {
-        val action = VoiceCommandHandler.parseUri("youcan://timer/start?minutes=45&subject=Chemistry")
+        val action = VoiceCommandHandler.parseUri("youcan://timer/start?minutes=45&subject=Organic%20Chem+%26+Lab")
         assertTrue(action is VoiceCommandHandler.VoiceAction.StartTimer)
         val startAction = action as VoiceCommandHandler.VoiceAction.StartTimer
         assertEquals(45, startAction.minutes)
-        assertEquals("Chemistry", startAction.subject)
+        assertEquals("Organic Chem & Lab", startAction.subject)
+    }
+
+    @Test
+    fun startTimerUriClampsOutOfRangeMinutes() {
+        val clampedHigh = VoiceCommandHandler.parseUri("youcan://timer/start?minutes=999&subject=Physics")
+            as VoiceCommandHandler.VoiceAction.StartTimer
+        val clampedLow = VoiceCommandHandler.parseUri("youcan://timer/start?minutes=0&subject=Physics")
+            as VoiceCommandHandler.VoiceAction.StartTimer
+        assertEquals(240, clampedHigh.minutes)
+        assertEquals(1, clampedLow.minutes)
     }
 
     @Test

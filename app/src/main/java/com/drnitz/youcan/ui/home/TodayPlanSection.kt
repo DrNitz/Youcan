@@ -30,11 +30,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.drnitz.youcan.core.designsystem.components.PinCompactTaskRow
-import com.drnitz.youcan.core.designsystem.components.PinTactileButton
+import com.drnitz.youcan.core.designsystem.components.CompactTaskRow
+import com.drnitz.youcan.core.designsystem.components.TactileButton
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.DailyPlanItem
-import com.drnitz.youcan.ui.navigation.LucideIcons
+import com.drnitz.youcan.ui.navigation.AppIcons
 
 /**
  * De-boxed, clean Today's Tasks Section.
@@ -85,7 +85,7 @@ fun TodayPlanSection(
                 }
             }
 
-            PinTactileButton(
+            TactileButton(
                 onClick = {
                     haptic.lightClick()
                     onAddTask()
@@ -134,7 +134,7 @@ fun TodayPlanSection(
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    imageVector = LucideIcons.CircleCheckBig,
+                    imageVector = AppIcons.CircleCheckBig,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
                     modifier = Modifier.size(36.dp)
@@ -156,7 +156,7 @@ fun TodayPlanSection(
             // Borderless task rows
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (plan in plans) {
-                    PinCompactTaskRow(
+                    CompactTaskRow(
                         task = plan,
                         onToggle = onTogglePlan,
                         onDelete = onDeletePlan,

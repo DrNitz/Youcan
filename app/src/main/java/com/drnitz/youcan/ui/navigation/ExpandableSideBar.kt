@@ -61,6 +61,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -72,7 +74,7 @@ import com.drnitz.youcan.ui.voice.voiceMicGestures
 
 val SideBarCollapsedWidth: Dp = 68.dp
 private val ExpandedWidth: Dp = 214.dp
-private val ItemHeight: Dp = 44.dp
+private val ItemHeight: Dp = 48.dp
 
 /**
  * Slim side bar that lives on the left edge and expands on demand.
@@ -244,19 +246,21 @@ private fun BrandHeader(
     isFocusTimerRunning: Boolean,
     onClick: () -> Unit
 ) {
-    val pulse = rememberInfiniteTransition(label = "BrandPulse")
-    val pulseScale by pulse.animateFloat(
-        initialValue = 0.98f,
-        targetValue = if (isFocusTimerRunning) 1.06f else 1.01f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (isFocusTimerRunning) 1100 else 2600,
-                easing = FastOutSlowInEasing
+    val pulseScale = if (isFocusTimerRunning) {
+        val pulse = rememberInfiniteTransition(label = "BrandPulse")
+        val anim by pulse.animateFloat(
+            initialValue = 0.98f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
             ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "BrandPulseScale"
-    )
+            label = "BrandPulseScale"
+        )
+        anim
+    } else {
+        1f
+    }
 
     Row(
         modifier = Modifier
@@ -280,7 +284,7 @@ private fun BrandHeader(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = LucideIcons.Timer,
+                imageVector = AppIcons.Timer,
                 contentDescription = "Youcan",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(19.dp)
@@ -523,35 +527,45 @@ private fun TimerChip(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .height(30.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(phaseColor.copy(alpha = 0.14f))
-            .border(1.dp, phaseColor.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick),
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(phaseColor.copy(alpha = 0.14f))
+                .border(1.dp, phaseColor.copy(alpha = 0.4f), RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(phaseColor)
-            )
-            Text(
-                text = if (expanded) "$time left" else time,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = if (expanded) 11.sp else 9.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = phaseColor,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(start = 6.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(phaseColor)
+                )
+                Text(
+                    text = if (expanded) "$time left" else time,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (expanded) 11.sp else 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = phaseColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
         }
     }
 }
@@ -570,7 +584,10 @@ private fun ExpandHandle(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(48.dp)
+            .semantics {
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            }
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -580,7 +597,7 @@ private fun ExpandHandle(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = LucideIcons.ChevronRight,
+                imageVector = AppIcons.ChevronRight,
                 contentDescription = if (expanded) "Collapse side bar" else "Expand side bar",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

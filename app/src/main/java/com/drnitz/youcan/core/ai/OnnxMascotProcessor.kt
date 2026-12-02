@@ -243,14 +243,111 @@ class OnnxMascotProcessor(
     }
 
     /**
+     * Normalizes both the cropped square photo and its initial alpha mask once upfront into
+     * centered canonical [CANONICAL_SIZE] coordinates so subsequent brush edits map 1:1 with zero
+     * shifting or rescaling under the user's finger.
+     */
+    suspend fun normalizeSubjectToCanonical(
+        square512: Bitmap,
+        rawMask512: FloatArray
+    ): Pair<Bitmap, FloatArray> = withContext(Dispatchers.Default) {
+        val n = CANONICAL_SIZE
+        var minX = n
+        var minY = n
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until n) {
+            val rowOffset = y * n
+            for (x in 0 until n) {
+                if (rawMask512[rowOffset + x] > 0.08f) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+
+        if (maxX <= minX || maxY <= minY) {
+            return@withContext square512.copy(Bitmap.Config.ARGB_8888, false) to rawMask512.copyOf()
+        }
+
+        val trimW = maxX - minX + 1
+        val trimH = maxY - minY + 1
+        val safeSpan = n * 0.80f
+        val scale = min(safeSpan / trimW.toFloat(), safeSpan / trimH.toFloat())
+        val dstW = (trimW * scale).roundToInt().coerceAtLeast(1)
+        val dstH = (trimH * scale).roundToInt().coerceAtLeast(1)
+        val dstLeft = (n - dstW) / 2
+        val dstTop = ((n - dstH) * 0.56f).roundToInt().coerceIn(8, n - dstH - 8)
+
+        val normSquare = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        Canvas(normSquare).drawBitmap(
+            square512,
+            Rect(minX, minY, maxX + 1, maxY + 1),
+            Rect(dstLeft, dstTop, dstLeft + dstW, dstTop + dstH),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+
+        val normMask = FloatArray(n * n)
+        for (dy in 0 until dstH) {
+            val sy = (dy / scale).coerceIn(0f, (trimH - 1).toFloat())
+            val sy0 = sy.toInt().coerceIn(0, trimH - 1)
+            val sy1 = min(trimH - 1, sy0 + 1)
+            val fy = sy - sy0
+            val dstRow = (dstTop + dy) * n
+            val srcRow0 = (minY + sy0) * n
+            val srcRow1 = (minY + sy1) * n
+            for (dx in 0 until dstW) {
+                val sx = (dx / scale).coerceIn(0f, (trimW - 1).toFloat())
+                val sx0 = sx.toInt().coerceIn(0, trimW - 1)
+                val sx1 = min(trimW - 1, sx0 + 1)
+                val fx = sx - sx0
+
+                val v00 = rawMask512[srcRow0 + minX + sx0]
+                val v10 = rawMask512[srcRow0 + minX + sx1]
+                val v01 = rawMask512[srcRow1 + minX + sx0]
+                val v11 = rawMask512[srcRow1 + minX + sx1]
+                val top = v00 + (v10 - v00) * fx
+                val bot = v01 + (v11 - v01) * fx
+                normMask[dstRow + dstLeft + dx] = (top + (bot - top) * fy).coerceIn(0f, 1f)
+            }
+        }
+
+        normSquare to normMask
+    }
+
+    /**
+     * Lightweight real-time alpha compositing used while dragging a brush stroke so interactive
+     * erasing stays responsive without running border dilation on every touch frame.
+     */
+    suspend fun composeFastBrushPreview(
+        stylized512: Bitmap,
+        alphaMask512: FloatArray
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val n = CANONICAL_SIZE
+        val srcPixels = IntArray(n * n)
+        stylized512.getPixels(srcPixels, 0, n, 0, 0, n, n)
+        val outPixels = IntArray(n * n)
+        for (i in 0 until n * n) {
+            val a = (alphaMask512[i].coerceIn(0f, 1f) * 255f).roundToInt()
+            outPixels[i] = if (a <= 2) 0 else (a shl 24) or (srcPixels[i] and 0x00FFFFFF)
+        }
+        Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).apply {
+            setPixels(outPixels, 0, n, 0, 0, n, n)
+        }
+    }
+
+    /**
      * Composites the stylized 512×512 image with the editable alpha mask, performs edge
-     * decontamination, auto-trims + pads into canonical 512×512 and 128×128 PNG bitmaps,
-     * and optionally draws a crisp die-cut sticker outline.
+     * decontamination, optionally normalizes placement into canonical 512×512 and 128×128 PNG
+     * bitmaps, and optionally draws a crisp die-cut sticker outline.
      */
     suspend fun composeFinalMascot(
         stylized512: Bitmap,
         alphaMask512: FloatArray,
-        addStickerOutline: Boolean
+        addStickerOutline: Boolean,
+        preservePlacement: Boolean = false
     ): MascotProcessedResult = withContext(Dispatchers.Default) {
         val n = CANONICAL_SIZE
         val srcPixels = IntArray(n * n)
@@ -303,12 +400,12 @@ class OnnxMascotProcessor(
         val maskedBitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
         maskedBitmap.setPixels(maskedPixels, 0, n, 0, 0, n, n)
 
-        // Auto-trim and normalize inside canonical 512×512 with ~10% safe padding
-        val normalized = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(normalized)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
-        if (maxX > minX && maxY > minY) {
+        val placedBitmap = if (preservePlacement || maxX <= minX || maxY <= minY) {
+            maskedBitmap
+        } else {
+            val normalized = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(normalized)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val trimW = maxX - minX + 1
             val trimH = maxY - minY + 1
             val safeSpan = (n * (if (addStickerOutline) 0.80f else 0.84f))
@@ -324,15 +421,14 @@ class OnnxMascotProcessor(
                 Rect(dstLeft, dstTop, dstLeft + dstW, dstTop + dstH),
                 paint
             )
-        } else {
-            canvas.drawBitmap(maskedBitmap, 0f, 0f, paint)
+            maskedBitmap.recycle()
+            normalized
         }
-        maskedBitmap.recycle()
 
         val finalFull = if (addStickerOutline) {
-            applyStickerBorder(normalized, OUTLINE_RADIUS_PX).also { normalized.recycle() }
+            applyStickerBorder(placedBitmap, OUTLINE_RADIUS_PX).also { placedBitmap.recycle() }
         } else {
-            normalized
+            placedBitmap
         }
 
         val finalThumb = Bitmap.createScaledBitmap(finalFull, THUMB_SIZE, THUMB_SIZE, true)

@@ -315,7 +315,7 @@ fun AchievementTrophiesCard(
         if (filteredAchievements.isEmpty()) {
             Text(
                 text = if (selectedFilter == "UNLOCKED") {
-                    "No milestones unlocked yet — complete a focus session to unlock First Step."
+                    "No milestones unlocked yet. Complete a focus session to unlock First Step."
                 } else {
                     "Every milestone has been unlocked."
                 },

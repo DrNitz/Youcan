@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="voice_models/" />
+    <exclude domain="file" path="mascot_models/" />
+    <exclude domain="file" path="live_wallpapers/" />
+</full-backup-content>

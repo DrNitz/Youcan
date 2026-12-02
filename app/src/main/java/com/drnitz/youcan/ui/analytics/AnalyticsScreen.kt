@@ -293,7 +293,7 @@ fun AnalyticsScreen(
                     }
                 }
             } else {
-                if (widthClass == AppWindowWidthClass.EXPANDED) {
+                if (widthClass != AppWindowWidthClass.COMPACT) {
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -6,21 +6,29 @@ import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.drnitz.youcan.MainActivity
 import com.drnitz.youcan.R
 import com.drnitz.youcan.YoucanApplication
 import com.drnitz.youcan.core.util.PermissionHelper
 import com.drnitz.youcan.data.local.YoucanDatabase
 import com.drnitz.youcan.data.preferences.UserPreferences
+import com.drnitz.youcan.data.repository.MascotRepository
 import com.drnitz.youcan.data.repository.SessionRepository
 import com.drnitz.youcan.data.repository.UsageRepository
+import com.drnitz.youcan.domain.model.MascotItem
 import com.drnitz.youcan.domain.model.QuoteProvider
+import com.drnitz.youcan.domain.model.TimerPhase
 import com.drnitz.youcan.domain.model.TimerStatus
 import com.drnitz.youcan.service.timer.TimerStateManager
 import com.drnitz.youcan.ui.blocker.BlockOverlayManager
@@ -36,10 +44,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Foreground monitoring service that detects when distracting apps are opened
- * and triggers the Youcan Focus Shield overlay.
+ * Play-safe foreground monitoring service using UsageStats + Focus Shield overlay.
+ * Keeps all PackageManager, Room, File, and UsageStats operations off the main thread.
  */
 class AppBlockerService : Service() {
 
@@ -48,12 +58,30 @@ class AppBlockerService : Service() {
 
     private lateinit var usageStatsManager: UsageStatsManager
     private lateinit var usageRepository: UsageRepository
-    private val homePackages = mutableSetOf<String>()
+    private val cachedAppNames = ConcurrentHashMap<String, String>()
 
+    @Volatile
+    private var homePackages: Set<String> = DEFAULT_HOME_PACKAGES
     @Volatile
     private var cachedBlockedPackages: Set<String> = emptySet()
     @Volatile
     private var cachedUserPreferences: UserPreferences = UserPreferences()
+    @Volatile
+    private var cachedActiveMascot: MascotItem = MascotRepository.defaultPrebuiltCatMascot()
+    @Volatile
+    private var cachedSystemAnimatorOff: Boolean = false
+
+    private val isScreenInteractive = MutableStateFlow(true)
+    private var powerManager: PowerManager? = null
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> isScreenInteractive.value = true
+                Intent.ACTION_SCREEN_OFF -> isScreenInteractive.value = false
+            }
+        }
+    }
+    private var screenReceiverRegistered = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -73,9 +101,36 @@ class AppBlockerService : Service() {
         val sessionRepo = SessionRepository(db.sessionDao())
         usageRepository = UsageRepository(this, db.distractingAppDao(), sessionRepo)
 
-        resolveHomePackages()
+        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isScreenInteractive.value = powerManager?.isInteractive != false
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                screenStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            screenReceiverRegistered = true
+        }
 
-        // Reactively observe blocked apps and user preferences without polling delays
+        resolveHomePackagesAsync()
+
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { app.mascotRepository.ensurePrebuiltSeeded() }
+            cachedSystemAnimatorOff = runCatching {
+                Settings.Global.getFloat(
+                    contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+                ) == 0f
+            }.getOrDefault(false)
+        }
+
+        // Reactively cache blocked apps, preferences, and active mascot off the main thread
         serviceScope.launch {
             usageRepository.distractingApps.collect { list ->
                 cachedBlockedPackages = list.filter { it.isDistracting }.map { it.packageName }.toSet()
@@ -84,6 +139,11 @@ class AppBlockerService : Service() {
         serviceScope.launch {
             app.preferences.userPreferencesFlow.collect { prefs ->
                 cachedUserPreferences = prefs
+            }
+        }
+        serviceScope.launch {
+            app.mascotRepository.observeActiveMascot().collect { mascot ->
+                cachedActiveMascot = mascot
             }
         }
 
@@ -99,72 +159,80 @@ class AppBlockerService : Service() {
             }
         } catch (e: Exception) {
             android.util.Log.e("AppBlockerService", "Failed to start foreground", e)
+            stopSelf()
+            return
         }
 
         startMonitoring()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        resolveHomePackages()
+        resolveHomePackagesAsync()
         startMonitoring()
         return START_STICKY
     }
 
-    private fun resolveHomePackages() {
-        homePackages.clear()
-        try {
-            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            val resolveInfos = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            for (info in resolveInfos) {
-                info.activityInfo?.packageName?.let { homePackages.add(it) }
+    private fun resolveHomePackagesAsync() {
+        serviceScope.launch(Dispatchers.IO) {
+            val discovered = LinkedHashSet<String>()
+            try {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                val resolveInfos = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                for (info in resolveInfos) {
+                    info.activityInfo?.packageName?.let { discovered.add(it) }
+                }
+            } catch (_: Exception) {}
+            if (discovered.isEmpty()) {
+                discovered.addAll(DEFAULT_HOME_PACKAGES)
             }
-        } catch (_: Exception) {}
-        if (homePackages.isEmpty()) {
-            homePackages.add("com.oppo.launcher")
-            homePackages.add("com.android.launcher3")
-            homePackages.add("com.google.android.apps.nexuslauncher")
+            homePackages = discovered
         }
     }
 
-    private fun isSafePackage(pkg: String?): Boolean {
-        if (pkg == null) return false
-        return pkg == packageName ||
-                pkg == "com.android.systemui" ||
-                pkg == "com.coloros.recents" ||
-                pkg == "com.coloros.safecenter" ||
-                pkg.startsWith("com.android.settings") ||
-                homePackages.contains(pkg)
+    private suspend fun resolveAppNameCached(pkg: String): String {
+        cachedAppNames[pkg]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val resolved = try {
+                val info = packageManager.getApplicationInfo(pkg, 0)
+                packageManager.getApplicationLabel(info).toString()
+            } catch (_: Exception) {
+                pkg
+            }
+            cachedAppNames[pkg] = resolved
+            resolved
+        }
     }
 
-    private fun detectForegroundPackage(): String? {
+    private fun detectForegroundSignal(blockedPackages: Set<String>): Pair<UsageForegroundSignal, String?> {
         val now = System.currentTimeMillis()
+        val samples = mutableListOf<AppLifecycleSample>()
 
-        // 1. Check UsageEvents in a generous 45-second rolling window
         try {
-            val events = usageStatsManager.queryEvents(now - 45_000L, now)
+            val events = usageStatsManager.queryEvents(now - 120_000L, now)
             if (events != null) {
                 val ev = UsageEvents.Event()
-                var latestTime = -1L
-                var latestPkg: String? = null
                 while (events.hasNextEvent()) {
                     events.getNextEvent(ev)
-                    val type = ev.eventType
-                    if (type == UsageEvents.Event.ACTIVITY_RESUMED || type == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                        if (ev.timeStamp >= latestTime) {
-                            latestTime = ev.timeStamp
-                            latestPkg = ev.packageName
+                    val pkg = ev.packageName ?: continue
+                    when (ev.eventType) {
+                        UsageEvents.Event.ACTIVITY_RESUMED,
+                        UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                            samples.add(AppLifecycleSample(pkg, AppLifecycleEventType.FOREGROUND, ev.timeStamp))
+                        }
+                        UsageEvents.Event.ACTIVITY_STOPPED,
+                        UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                            samples.add(AppLifecycleSample(pkg, AppLifecycleEventType.BACKGROUND, ev.timeStamp))
                         }
                     }
-                }
-                if (latestPkg != null) {
-                    return latestPkg
                 }
             }
         } catch (e: Exception) {
             android.util.Log.e("AppBlockerService", "queryEvents failed", e)
         }
 
-        // 2. Fallback: queryUsageStats for recently active apps
+        val signal = ForegroundAppTracker.analyzeUsageEvents(samples, blockedPackages)
+
+        var fallbackPkg: String? = null
         try {
             val stats = usageStatsManager.queryUsageStats(
                 UsageStatsManager.INTERVAL_BEST,
@@ -174,14 +242,14 @@ class AppBlockerService : Service() {
             if (!stats.isNullOrEmpty()) {
                 val mostRecent = stats.maxByOrNull { it.lastTimeUsed }
                 if (mostRecent != null && mostRecent.lastTimeUsed > 0) {
-                    return mostRecent.packageName
+                    fallbackPkg = mostRecent.packageName
                 }
             }
         } catch (e: Exception) {
             android.util.Log.e("AppBlockerService", "queryUsageStats failed", e)
         }
 
-        return null
+        return signal to fallbackPkg
     }
 
     private fun startMonitoring() {
@@ -195,17 +263,23 @@ class AppBlockerService : Service() {
             }
             cachedUserPreferences = app.preferences.userPreferencesFlow.first()
 
-            var currentForegroundPackage: String? = null
             var lastBlockedRefreshTime = System.currentTimeMillis()
-
-            // Initial query to find whatever package is currently in foreground
-            currentForegroundPackage = detectForegroundPackage()
+            var nonBlockedFirstSeenMillis = 0L
 
             while (isActive) {
                 try {
+                    val interactive = isScreenInteractive.value && (powerManager?.isInteractive != false)
+                    if (!interactive) {
+                        nonBlockedFirstSeenMillis = 0L
+                        if (BlockOverlayManager.isShowing.value) {
+                            BlockOverlayManager.hide()
+                        }
+                        isScreenInteractive.first { it }
+                        continue
+                    }
+
                     val now = System.currentTimeMillis()
 
-                    // Ensure blocked packages cache is refreshed from database periodically
                     if (now - lastBlockedRefreshTime > 10_000L) {
                         cachedBlockedPackages = usageRepository.getBlockedPackagesSync()
                         lastBlockedRefreshTime = now
@@ -213,90 +287,126 @@ class AppBlockerService : Service() {
 
                     val userPrefs = cachedUserPreferences
                     if (!userPrefs.appBlockerEnabled) {
-                        // User disabled blocker
+                        nonBlockedFirstSeenMillis = 0L
                         if (BlockOverlayManager.isShowing.value) {
                             BlockOverlayManager.hide()
                         }
-                        delay(600)
+                        delay(1000L)
                         continue
                     }
 
-                    // Check if blocking should be active right now
                     val snapshot = TimerStateManager.snapshot.value
-                    val isTimerFocusing = snapshot.status == TimerStatus.RUNNING && snapshot.phase == com.drnitz.youcan.domain.model.TimerPhase.FOCUS
-                    val shouldBlockNow = if (userPrefs.blockDuringFocusOnly) {
-                        isTimerFocusing
-                    } else {
-                        true
-                    }
+                    val isTimerFocusing =
+                        snapshot.status == TimerStatus.RUNNING &&
+                            snapshot.phase == TimerPhase.FOCUS
+                    val shouldBlockNow = if (userPrefs.blockDuringFocusOnly) isTimerFocusing else true
 
                     if (!shouldBlockNow) {
+                        nonBlockedFirstSeenMillis = 0L
                         if (BlockOverlayManager.isShowing.value) {
                             BlockOverlayManager.hide()
                         }
-                        delay(500)
+                        delay(1000L)
                         continue
                     }
 
-                    // Detect foreground package using 45s rolling window with UsageStats fallback
-                    val detectedPkg = detectForegroundPackage()
-                    if (detectedPkg != null) {
-                        currentForegroundPackage = detectedPkg
+                    val (usageSignal, fallbackPkg) = detectForegroundSignal(cachedBlockedPackages)
+
+                    val activeGracePkg = BlockOverlayManager.closeGracePackage
+                    if (activeGracePkg != null) {
+                        val graceExpired = now >= BlockOverlayManager.closeGraceUntilMillis
+                        val closedDuringGrace =
+                            usageSignal.activeBlockedPackage != activeGracePkg &&
+                                usageSignal.lastBlockedBackgroundTimestamp > BlockOverlayManager.closeGraceStartedAtMillis
+                        if (graceExpired || closedDuringGrace) {
+                            BlockOverlayManager.clearCloseWindowGrace()
+                        }
                     }
 
-                    val fgPkg = currentForegroundPackage
-                    if (fgPkg == null || isSafePackage(fgPkg)) {
-                        // Safe app or home launcher active
-                        if (BlockOverlayManager.isShowing.value) {
-                            BlockOverlayManager.hide()
-                        }
-                    } else if (cachedBlockedPackages.contains(fgPkg)) {
-                        // Distracting app is in foreground!
+                    val blockedPkg = ForegroundAppTracker.resolveVisibleBlockedPackage(
+                        usageSignal = usageSignal,
+                        fallbackUsagePkg = fallbackPkg,
+                        blockedPackages = cachedBlockedPackages,
+                        homePackages = homePackages,
+                        youcanPackage = packageName,
+                        currentBlockedPackage = BlockOverlayManager.currentPackage,
+                        isOverlayShowing = BlockOverlayManager.isShowing.value,
+                        overlayShownAtMillis = BlockOverlayManager.shownAtEpochMillis,
+                        lastExplicitDismissMillis = BlockOverlayManager.lastExplicitDismissEpochMillis,
+                        closeGracePackage = BlockOverlayManager.closeGracePackage,
+                        closeGraceUntilMillis = BlockOverlayManager.closeGraceUntilMillis,
+                        nowMillis = now
+                    )
+
+                    if (blockedPkg != null) {
+                        nonBlockedFirstSeenMillis = 0L
                         if (BlockOverlayManager.isEmergencyPassActive()) {
                             if (BlockOverlayManager.isShowing.value) {
                                 BlockOverlayManager.hide()
                             }
                         } else {
-                            val appName = try {
-                                val info = packageManager.getApplicationInfo(fgPkg, 0)
-                                packageManager.getApplicationLabel(info).toString()
-                            } catch (_: Exception) {
-                                fgPkg
-                            }
-
+                            val appName = resolveAppNameCached(blockedPkg)
                             val quote = if (userPrefs.showQuoteOnBlock) {
                                 QuoteProvider.getQuoteForDate()
                             } else {
                                 null
                             }
-
                             val activeMascot = if (userPrefs.showMascotOnBlocker) {
-                                runCatching { app.mascotRepository.getActiveMascotSync() }.getOrNull()
+                                cachedActiveMascot
                             } else {
                                 null
                             }
 
+                            val persistedAfterBack =
+                                BlockOverlayManager.lastExplicitDismissPackage == blockedPkg &&
+                                    BlockOverlayManager.lastExplicitDismissEpochMillis > 0L &&
+                                    (now - BlockOverlayManager.lastExplicitDismissEpochMillis) in 600L..12_000L &&
+                                    usageSignal.lastBlockedBackgroundTimestamp <= BlockOverlayManager.lastExplicitDismissEpochMillis
+
+                            val keepFloatingFlag = persistedAfterBack ||
+                                (BlockOverlayManager.isShowing.value && BlockOverlayManager.currentPackage == blockedPkg && persistedAfterBack)
+
                             BlockOverlayManager.show(
                                 context = this@AppBlockerService,
-                                packageName = fgPkg,
+                                packageName = blockedPkg,
                                 appName = appName,
-                                quoteText = quote?.text ?: "Focus on your goals, not on temporary distractions.",
-                                quoteAuthor = quote?.author ?: "Youcan",
+                                quoteText = quote?.text ?: "",
+                                quoteAuthor = quote?.author ?: "",
+                                showQuote = userPrefs.showQuoteOnBlock && quote != null,
                                 allowEmergencyPass = userPrefs.emergencyPassEnabled,
-                                mascot = activeMascot
+                                emergencyPassMinutes = userPrefs.emergencyPassMinutes,
+                                isFloatingWindow = keepFloatingFlag,
+                                mascot = activeMascot,
+                                darkThemeOverride = userPrefs.isDarkMode,
+                                amoledMode = userPrefs.amoledModeEnabled,
+                                pomodoroTheme = userPrefs.pomodoroTheme,
+                                themeStyle = userPrefs.themeStyle,
+                                reducedMotionOverride = userPrefs.reducedMotionOverride || cachedSystemAnimatorOff
                             )
                         }
                     } else {
-                        // An allowed third-party app (e.g. study notes / calculator)
+                        if (usageSignal.activeBlockedPackage == null &&
+                            BlockOverlayManager.lastExplicitDismissEpochMillis > 0L &&
+                            usageSignal.lastBlockedBackgroundTimestamp > BlockOverlayManager.lastExplicitDismissEpochMillis
+                        ) {
+                            BlockOverlayManager.clearExplicitDismissTracking()
+                        }
                         if (BlockOverlayManager.isShowing.value) {
-                            BlockOverlayManager.hide()
+                            if (nonBlockedFirstSeenMillis == 0L) {
+                                nonBlockedFirstSeenMillis = now
+                            } else if (now - nonBlockedFirstSeenMillis >= 450L) {
+                                nonBlockedFirstSeenMillis = 0L
+                                BlockOverlayManager.hide()
+                            }
+                        } else {
+                            nonBlockedFirstSeenMillis = 0L
                         }
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("AppBlockerService", "Error in monitor loop", e)
                 }
 
-                delay(250)
+                delay(150L)
             }
         }
     }
@@ -325,14 +435,24 @@ class AppBlockerService : Service() {
 
     override fun onDestroy() {
         _isServiceRunning.value = false
+        if (screenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenStateReceiver) }
+            screenReceiverRegistered = false
+        }
         monitorJob?.cancel()
         serviceScope.cancel()
+        BlockOverlayManager.clearCloseWindowGrace()
         BlockOverlayManager.hide()
         super.onDestroy()
     }
 
     companion object {
-        private const val NOTIFICATION_ID = 2002
+        private const val NOTIFICATION_ID = 2003
+        private val DEFAULT_HOME_PACKAGES = setOf(
+            "com.oppo.launcher",
+            "com.android.launcher3",
+            "com.google.android.apps.nexuslauncher"
+        )
 
         private val _isServiceRunning = MutableStateFlow(false)
         val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()

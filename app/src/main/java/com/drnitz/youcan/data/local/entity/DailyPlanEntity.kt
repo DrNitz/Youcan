@@ -25,5 +25,7 @@ data class DailyPlanEntity(
     val endMinuteOfDay: Int? = null,
     val categoryLabel: String = "",
     val seriesKey: String = "",
-    val movedToDateEpochDay: Long? = null
+    val movedToDateEpochDay: Long? = null,
+    val movedFromDateEpochDay: Long? = null,
+    val linkedReminderId: Long? = null
 )

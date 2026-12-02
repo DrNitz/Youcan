@@ -31,7 +31,7 @@ class ToggleTaskActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val taskId = parameters[TaskIdActionKey] ?: return
         val app = context.applicationContext as? YoucanApplication ?: return
-        val repo = com.drnitz.youcan.data.repository.PlanRepository(context, app.database.dailyPlanDao())
+        val repo = com.drnitz.youcan.data.repository.PlanRepository(context, app.database.dailyPlanDao(), app.database.reminderDao())
         repo.togglePlanCompletion(taskId)
         WidgetUpdateHelper.updateWidgetsNow(
             context,
@@ -46,7 +46,7 @@ class ToggleReminderActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val reminderId = parameters[ReminderIdActionKey] ?: return
         val app = context.applicationContext as? YoucanApplication ?: return
-        val repo = com.drnitz.youcan.data.repository.ReminderRepository(context, app.database.reminderDao())
+        val repo = com.drnitz.youcan.data.repository.ReminderRepository(context, app.database.reminderDao(), app.database.dailyPlanDao())
         repo.toggleReminder(reminderId)
         WidgetUpdateHelper.updateWidgetsNow(
             context,

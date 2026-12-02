@@ -20,7 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,6 +42,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -49,6 +53,8 @@ import com.drnitz.youcan.data.preferences.BackgroundType
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 fun isSystemReduceMotionOrPowerSaving(context: Context): Boolean {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -75,8 +81,18 @@ fun TimerBackgroundView(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
-    val motionDisabled = remember(reducedMotionOverride) {
-        if (isPreview) true else (reducedMotionOverride || isSystemReduceMotionOrPowerSaving(context))
+    val motionDisabled by produceState(
+        initialValue = isPreview || reducedMotionOverride,
+        key1 = reducedMotionOverride,
+        key2 = isPreview
+    ) {
+        value = if (isPreview || reducedMotionOverride) {
+            true
+        } else {
+            withContext(Dispatchers.IO) {
+                isSystemReduceMotionOrPowerSaving(context)
+            }
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -142,6 +158,13 @@ private fun LoopingVideoWallpaperView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var hasPlaybackError by remember(source) { mutableStateOf(false) }
+
+    if (hasPlaybackError) {
+        WavesBackground(animate = animate)
+        return
+    }
+
     val mediaUri = remember(source) {
         if (source.startsWith("/")) Uri.fromFile(File(source)) else Uri.parse(source)
     }
@@ -162,6 +185,7 @@ private fun LoopingVideoWallpaperView(
     }
 
     LaunchedEffect(mediaUri) {
+        hasPlaybackError = false
         exoPlayer.setMediaItem(MediaItem.fromUri(mediaUri))
         exoPlayer.prepare()
     }
@@ -171,6 +195,12 @@ private fun LoopingVideoWallpaperView(
     }
 
     DisposableEffect(lifecycleOwner, exoPlayer) {
+        val playerListener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                hasPlaybackError = true
+            }
+        }
+        exoPlayer.addListener(playerListener)
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> exoPlayer.pause()
@@ -180,6 +210,7 @@ private fun LoopingVideoWallpaperView(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            exoPlayer.removeListener(playerListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer.release()
         }

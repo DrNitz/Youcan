@@ -65,6 +65,9 @@ class NeuralVoiceEngine(
     @Volatile
     private var cancelCaptureRequested = false
 
+    @Volatile
+    private var isDestroyed = false
+
     override fun isAvailable(): Boolean {
         return modelManager.isModelReady() && hasAudioPermission()
     }
@@ -189,6 +192,7 @@ class NeuralVoiceEngine(
     }
 
     override fun destroy() {
+        isDestroyed = true
         cancelCaptureRequested = true
         captureJob?.cancel()
         captureJob = null
@@ -202,8 +206,13 @@ class NeuralVoiceEngine(
     private suspend fun runWhisperCaptureAndTranscribe(paths: VoiceModelPaths) {
         var recorder: AudioRecord? = null
         try {
-            val contextRef = whisperContext ?: WhisperContext.open(paths.whisperModelPath).also {
-                whisperContext = it
+            if (isDestroyed) return
+            val contextRef = whisperContext ?: WhisperContext.open(paths.whisperModelPath).also { opened ->
+                if (isDestroyed || !scope.isActive) {
+                    opened.releaseBlocking()
+                    return
+                }
+                whisperContext = opened
             }
 
             val minBuf = AudioRecord.getMinBufferSize(

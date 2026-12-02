@@ -48,12 +48,11 @@ val DefaultStudySubjects = listOf(
 )
 
 /**
- * Astryx by Meta-inspired Subject Selection Dialog.
- * Keeps the focus stage clean and distraction-free while offering fast subject selection.
+ * Subject Selection Dialog keeping the focus stage uncluttered while offering fast subject switching.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AstryxSubjectDialog(
+fun SubjectPickerDialog(
     currentSubject: String,
     onSubjectSelected: (String) -> Unit,
     onDismiss: () -> Unit

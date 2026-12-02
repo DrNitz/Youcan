@@ -58,7 +58,7 @@ val PhaseShortBreakColor = Color(0xFF689FB8)
 val PhaseLongBreakColor = Color(0xFF9B87BA)
 
 // -------------------------------------------------------------
-// Ember Ink — warm graphite surfaces with a single amber accent
+// Ember Ink: warm graphite surfaces with a single amber accent
 // -------------------------------------------------------------
 val EmberDarkBg = Color(0xFF121110)
 val EmberDarkSurface = Color(0xFF171613)

@@ -74,4 +74,4 @@ You can test voice shortcuts and intents directly using `adb`:
 ---
 
 ## Privacy
-Youcan does not include any internet permissions or tracking SDKs. All session records, plans, reminders, and usage statistics remain exclusively in your device's local storage.
+Youcan includes no ad or behavioral tracking SDKs. Focus sessions, tasks, reminders, and app usage statistics are stored locally on your device. Internet access is used only for optional on-device downloads (such as offline Whisper voice models, ONNX mascot models, and live video wallpaper presets) and upcoming admin features.

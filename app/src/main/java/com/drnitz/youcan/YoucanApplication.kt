@@ -26,9 +26,6 @@ class YoucanApplication : Application() {
     lateinit var soundEffectManager: SoundEffectManager
         private set
 
-    lateinit var ambientAudioEngine: com.drnitz.youcan.core.sound.AmbientAudioEngine
-        private set
-
     lateinit var backupRepository: com.drnitz.youcan.data.repository.BackupRepository
         private set
 
@@ -50,8 +47,7 @@ class YoucanApplication : Application() {
         database = YoucanDatabase.getInstance(this)
         preferences = AppPreferences(this)
         soundEffectManager = SoundEffectManager(this)
-        ambientAudioEngine = com.drnitz.youcan.core.sound.AmbientAudioEngine()
-        backupRepository = com.drnitz.youcan.data.repository.BackupRepository(database)
+        backupRepository = com.drnitz.youcan.data.repository.BackupRepository(database, this)
         voiceModelManager = com.drnitz.youcan.core.ai.VoiceModelManager(this, preferences)
         liveWallpaperManager = com.drnitz.youcan.core.backgrounds.LiveWallpaperManager(this, preferences)
         mascotModelManager = com.drnitz.youcan.core.ai.MascotModelManager(this)
@@ -65,18 +61,13 @@ class YoucanApplication : Application() {
 
         createNotificationChannels()
 
-        // Ensure prebuilt mascot is seeded and auto-start distraction shield if enabled
-        CoroutineScope(Dispatchers.Default).launch {
+        // Seed prebuilt mascot and run one-time preferences migrations off Main;
+        // AppBlockerService is started from foreground UI (MainActivity / FocusTimerService)
+        // so background app-process wakes never trigger ForegroundServiceStartNotAllowedException.
+        CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
             try {
                 mascotRepository.ensurePrebuiltSeeded()
                 preferences.applyBlockerDefaultsMigrationIfNeeded()
-                val userPrefs = preferences.userPreferencesFlow.first()
-                if (userPrefs.appBlockerEnabled &&
-                    PermissionHelper.hasOverlayPermission(this@YoucanApplication) &&
-                    PermissionHelper.hasUsageStatsPermission(this@YoucanApplication)
-                ) {
-                    AppBlockerService.start(this@YoucanApplication)
-                }
             } catch (_: Exception) {}
         }
     }

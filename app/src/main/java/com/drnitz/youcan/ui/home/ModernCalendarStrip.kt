@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drnitz.youcan.core.designsystem.MinTouchTargetBox
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -53,11 +54,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * World-Class Modern Horizontal Calendar Strip.
- *
- * Provides a clean month header, quick jump to Today, weekly navigation arrows,
- * ergonomic day capsules (Day of Week + Big Date Number), and multi-colored status
- * event indicators (🟢 Tasks, 🎯 Milestones, 🔔 Reminders).
+ * Horizontal calendar strip with month header, quick Today jump, and status dot indicators.
  */
 @Composable
 fun ModernCalendarStrip(
@@ -103,7 +100,10 @@ fun ModernCalendarStrip(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = currentMonthYear,
                     style = MaterialTheme.typography.titleMedium.copy(
@@ -112,30 +112,36 @@ fun ModernCalendarStrip(
                         fontSize = 17.sp,
                         letterSpacing = 0.3.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
 
                 if (selectedDate != today) {
-                    Spacer(modifier = Modifier.width(10.dp))
-                    // Jump to Today Pill
-                    Surface(
+                    Spacer(modifier = Modifier.width(6.dp))
+                    // Jump to Today Pill wrapped in 48dp accessible touch target
+                    MinTouchTargetBox(
                         onClick = {
                             haptic.standardClick()
                             onDateSelected(today)
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+                        clipShape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(
-                            text = "Today",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+                        ) {
+                            Text(
+                                text = "Today",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -147,7 +153,7 @@ fun ModernCalendarStrip(
                         haptic.lightClick()
                         onDateSelected(selectedDate.minusDays(7))
                     },
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronLeft,
@@ -162,7 +168,7 @@ fun ModernCalendarStrip(
                         haptic.lightClick()
                         onDateSelected(selectedDate.plusDays(7))
                     },
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed class VoiceModelDownloadState {
     data object NotDownloaded : VoiceModelDownloadState()
@@ -68,12 +69,16 @@ class VoiceModelManager(
     private val modelFile: File
         get() = File(modelDir, MODEL_FILE_NAME)
 
-    init {
-        cleanupLegacySherpaFiles()
-    }
-
-    private val _downloadState = MutableStateFlow(computeInitialState())
+    private val _downloadState =
+        MutableStateFlow<VoiceModelDownloadState>(VoiceModelDownloadState.NotDownloaded)
     val downloadState: StateFlow<VoiceModelDownloadState> = _downloadState.asStateFlow()
+
+    init {
+        scope.launch {
+            cleanupLegacySherpaFiles()
+            _downloadState.value = computeInitialState()
+        }
+    }
 
     private fun cleanupLegacySherpaFiles() {
         runCatching {
@@ -118,7 +123,9 @@ class VoiceModelManager(
             if (enableOnReady) {
                 scope.launch { preferences?.setNeuralAsrEnabled(true) }
             }
-            onReady?.invoke()
+            onReady?.let { callback ->
+                scope.launch(Dispatchers.Main) { callback() }
+            }
             return
         }
 
@@ -178,7 +185,9 @@ class VoiceModelManager(
                     preferences?.setNeuralAsrEnabled(true)
                 }
                 _downloadState.value = VoiceModelDownloadState.Ready(finalSize)
-                onReady?.invoke()
+                onReady?.let { callback ->
+                    withContext(Dispatchers.Main) { callback() }
+                }
             } catch (ce: CancellationException) {
                 Log.i(TAG, "Whisper model download cancelled")
                 _downloadState.value = if (isModelReady()) {

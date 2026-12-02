@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 fun CustomTimePickerDialog(
     initialHour: Int = 9,
     initialMinute: Int = 0,
+    title: String = "Set Reminder Time",
+    validationError: (hour: Int, minute: Int) -> String? = { _, _ -> null },
     onTimeSelected: (hour: Int, minute: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -48,12 +50,13 @@ fun CustomTimePickerDialog(
         selectedHour24 > 12 -> selectedHour24 - 12
         else -> selectedHour24
     }
+    val errorText = validationError(selectedHour24, selectedMinute)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Set Reminder Time",
+                text = title,
                 style = MaterialTheme.typography.titleMedium
             )
         },
@@ -79,11 +82,11 @@ fun CustomTimePickerDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (!isPm) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                .background(if (!isPm) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .clickable {
                                     if (isPm) selectedHour24 -= 12
                                 }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 "AM",
@@ -95,11 +98,11 @@ fun CustomTimePickerDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isPm) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                .background(if (isPm) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .clickable {
                                     if (!isPm) selectedHour24 += 12
                                 }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 "PM",
@@ -146,13 +149,25 @@ fun CustomTimePickerDialog(
                         )
                     }
                 }
+
+                if (errorText != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                onTimeSelected(selectedHour24, selectedMinute)
-                onDismiss()
-            }) {
+            TextButton(
+                onClick = {
+                    onTimeSelected(selectedHour24, selectedMinute)
+                    onDismiss()
+                },
+                enabled = errorText == null
+            ) {
                 Text("Confirm")
             }
         },

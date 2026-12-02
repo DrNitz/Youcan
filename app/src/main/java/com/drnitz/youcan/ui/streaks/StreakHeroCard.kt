@@ -46,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.StreakData
 import com.drnitz.youcan.domain.model.StreakInsightsSnapshot
@@ -71,7 +71,7 @@ fun StreakHeroCard(
         .coerceIn(0f, 1f)
     val remainingToday = (streakData.dailyGoalMinutes - streakData.todayMinutes).coerceAtLeast(0)
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp)
     ) {

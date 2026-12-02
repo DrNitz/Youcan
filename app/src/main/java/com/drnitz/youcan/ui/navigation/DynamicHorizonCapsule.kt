@@ -67,26 +67,34 @@ fun DynamicHorizonCapsule(
 ) {
     val haptic = rememberHapticFeedback()
 
-    // Pulse animation for active timer state
-    val infiniteTransition = rememberInfiniteTransition(label = "CapsulePulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseScale"
-    )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.7f,
-        targetValue = 0.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseAlpha"
-    )
+    val pulseScale: Float
+    val pulseAlpha: Float
+    if (isFocusTimerRunning) {
+        val infiniteTransition = rememberInfiniteTransition(label = "CapsulePulse")
+        val s by infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "PulseScale"
+        )
+        val a by infiniteTransition.animateFloat(
+            initialValue = 0.7f,
+            targetValue = 0.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "PulseAlpha"
+        )
+        pulseScale = s
+        pulseAlpha = a
+    } else {
+        pulseScale = 1f
+        pulseAlpha = 0f
+    }
 
     Surface(
         onClick = {

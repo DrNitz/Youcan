@@ -44,7 +44,7 @@ enum class ClockStyle(val id: String, val displayName: String, val description: 
 }
 
 enum class PomodoroTheme(val id: String, val displayName: String, val description: String) {
-    EMBER_INK("ember_ink", "Ember Ink", "Warm graphite ink with a single amber accent — calm, tactile, no purple"),
+    EMBER_INK("ember_ink", "Ember Ink", "Warm graphite ink with a single amber accent: calm, tactile, no purple"),
     FOREST_SAGE("forest_sage", "Kyoto Sage", "Calming deep pine, sage green, and warm honey"),
     WARM_TERRACOTTA("warm_terracotta", "Tuscan Clay", "Earthen terracotta, warm cinnamon, and sandstone"),
     NORDIC_SLATE("nordic_slate", "Nordic Slate", "Subdued midnight steel, ice cyan, and glacial mist"),
@@ -72,16 +72,6 @@ enum class NavPosition(val id: String, val displayName: String, val description:
     LEFT("left", "Left Rail", "Side navigation rail docked on the left"),
     RIGHT("right", "Right Rail", "Side navigation rail docked on the right"),
     BOTTOM("bottom", "Bottom Dock", "Floating navigation dock along the bottom")
-}
-
-enum class AmbientSoundType(val id: String, val displayName: String, val description: String) {
-    NONE("none", "Silent", "No ambient soundscape"),
-    BROWN_NOISE("brown_noise", "Brown Noise", "Deep, warm rumble for ADHD and deep reading"),
-    PINK_RAIN("pink_rain", "Soft Rain", "Gentle continuous rainfall frequency spectrum"),
-    FIREPLACE_CRACKLE("fireplace_crackle", "Fireplace", "Warm crackling hearth and soothing embers"),
-    NIGHT_CRICKETS("night_crickets", "Night Crickets", "Soothing summer crickets and evening breeze"),
-    BINAURAL_40HZ("binaural_40hz", "40Hz Gamma Flow", "Stereo gamma wave binaural beat for peak focus"),
-    CLOCK_TICK("clock_tick", "Mechanical Tick", "Gentle rhythmic clock cadence for pacing")
 }
 
 enum class ThemeStyle(val id: String, val title: String, val description: String) {
@@ -113,13 +103,10 @@ data class UserPreferences(
     val pomodoroTheme: PomodoroTheme = PomodoroTheme.EMBER_INK,
     val quoteCategory: QuoteCategory = QuoteCategory.GENERAL,
     val navPosition: NavPosition = NavPosition.AUTO,
-    val ambientSoundType: AmbientSoundType = AmbientSoundType.NONE,
-    val ambientSoundVolume: Float = 0.6f,
-    val studyRoomModeEnabled: Boolean = false,
-    val deskLampOn: Boolean = true,
     val appBlockerEnabled: Boolean = false,
     val blockDuringFocusOnly: Boolean = false,
     val emergencyPassEnabled: Boolean = true,
+    val emergencyPassMinutes: Int = 1,
     val showQuoteOnBlock: Boolean = true,
     val themeStyle: ThemeStyle = ThemeStyle.CLAYMORPHISM,
     val darkMode: String = "system",
@@ -163,15 +150,12 @@ class AppPreferences(private val context: Context) {
         val POMODORO_THEME = stringPreferencesKey("pomodoro_theme")
         val QUOTE_CATEGORY = stringPreferencesKey("quote_category")
         val NAV_POSITION = stringPreferencesKey("nav_position")
-        val AMBIENT_SOUND_TYPE = stringPreferencesKey("ambient_sound_type")
-        val AMBIENT_SOUND_VOLUME = floatPreferencesKey("ambient_sound_volume")
-        val STUDY_ROOM_MODE = booleanPreferencesKey("study_room_mode")
         val THEME_STYLE = stringPreferencesKey("theme_style")
-        val DESK_LAMP_ON = booleanPreferencesKey("desk_lamp_on")
         val DESIGN_REFRESH_EMBER = booleanPreferencesKey("design_refresh_ember")
         val APP_BLOCKER_ENABLED = booleanPreferencesKey("app_blocker_enabled")
         val BLOCK_DURING_FOCUS_ONLY = booleanPreferencesKey("block_during_focus_only")
         val EMERGENCY_PASS_ENABLED = booleanPreferencesKey("emergency_pass_enabled")
+        val EMERGENCY_PASS_MINUTES = intPreferencesKey("emergency_pass_minutes")
         val SHOW_QUOTE_ON_BLOCK = booleanPreferencesKey("show_quote_on_block")
         val BLOCKER_DEFAULTS_MIGRATED = booleanPreferencesKey("blocker_defaults_migrated_v2")
         val DARK_MODE = stringPreferencesKey("dark_mode")
@@ -195,9 +179,6 @@ class AppPreferences(private val context: Context) {
         val quoteCategory = QuoteCategory.fromId(quoteCategoryStr)
         val navPositionStr = prefs[Keys.NAV_POSITION] ?: NavPosition.AUTO.id
         val navPosition = NavPosition.entries.find { it.id == navPositionStr } ?: NavPosition.AUTO
-        val ambientSoundTypeStr = prefs[Keys.AMBIENT_SOUND_TYPE] ?: AmbientSoundType.NONE.id
-        val ambientSoundType = AmbientSoundType.entries.find { it.id == ambientSoundTypeStr } ?: AmbientSoundType.NONE
-        val ambientSoundVolume = prefs[Keys.AMBIENT_SOUND_VOLUME] ?: 0.6f
         val themeStyleStr = prefs[Keys.THEME_STYLE] ?: ThemeStyle.CLAYMORPHISM.id
         val themeStyle = ThemeStyle.entries.find { it.id == themeStyleStr } ?: ThemeStyle.CLAYMORPHISM
 
@@ -224,13 +205,10 @@ class AppPreferences(private val context: Context) {
             pomodoroTheme = pomoTheme,
             quoteCategory = quoteCategory,
             navPosition = navPosition,
-            ambientSoundType = ambientSoundType,
-            ambientSoundVolume = ambientSoundVolume,
-            studyRoomModeEnabled = prefs[Keys.STUDY_ROOM_MODE] ?: false,
-            deskLampOn = prefs[Keys.DESK_LAMP_ON] ?: true,
             appBlockerEnabled = prefs[Keys.APP_BLOCKER_ENABLED] ?: false,
             blockDuringFocusOnly = prefs[Keys.BLOCK_DURING_FOCUS_ONLY] ?: false,
             emergencyPassEnabled = prefs[Keys.EMERGENCY_PASS_ENABLED] ?: true,
+            emergencyPassMinutes = (prefs[Keys.EMERGENCY_PASS_MINUTES] ?: 1).coerceIn(1, 5),
             showQuoteOnBlock = prefs[Keys.SHOW_QUOTE_ON_BLOCK] ?: true,
             themeStyle = themeStyle,
             darkMode = prefs[Keys.DARK_MODE] ?: "system",
@@ -409,33 +387,6 @@ class AppPreferences(private val context: Context) {
         runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(context) }
     }
 
-    suspend fun setAmbientSound(type: AmbientSoundType, volume: Float? = null) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.AMBIENT_SOUND_TYPE] = type.id
-            if (volume != null) {
-                prefs[Keys.AMBIENT_SOUND_VOLUME] = volume
-            }
-        }
-    }
-
-    suspend fun setAmbientSoundVolume(volume: Float) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.AMBIENT_SOUND_VOLUME] = volume
-        }
-    }
-
-    suspend fun setStudyRoomMode(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.STUDY_ROOM_MODE] = enabled
-        }
-    }
-
-    suspend fun setDeskLampOn(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.DESK_LAMP_ON] = enabled
-        }
-    }
-
     suspend fun setAppBlockerEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.APP_BLOCKER_ENABLED] = enabled
@@ -451,6 +402,12 @@ class AppPreferences(private val context: Context) {
     suspend fun setEmergencyPassEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.EMERGENCY_PASS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setEmergencyPassMinutes(minutes: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.EMERGENCY_PASS_MINUTES] = minutes.coerceIn(1, 5)
         }
     }
 

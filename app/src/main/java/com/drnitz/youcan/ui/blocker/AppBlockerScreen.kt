@@ -1,7 +1,7 @@
 package com.drnitz.youcan.ui.blocker
 
 import android.content.Context
-import android.graphics.drawable.Drawable
+import com.drnitz.youcan.core.util.rememberAppIconBitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -288,20 +288,20 @@ fun AppBlockerScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Mindful Breath / Emergency Pass toggle
+                        // Mindful Breath / Break Pass toggle + 1-5 min selector
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "Allow 1-Minute Mindful Breath",
+                                    text = "Allow Mindful Break Pass",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Gives a 60-second breathing window if tapped",
+                                    text = "Hold 2s on block screen for a ${userPrefs.emergencyPassMinutes}-minute break (max 5m)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -313,6 +313,34 @@ fun AppBlockerScreen(
                                     viewModel.setEmergencyPassEnabled(it)
                                 }
                             )
+                        }
+
+                        if (userPrefs.emergencyPassEnabled) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                (1..5).forEach { mins ->
+                                    val selected = userPrefs.emergencyPassMinutes == mins
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            haptic.lightClick()
+                                            viewModel.setEmergencyPassMinutes(mins)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "${mins}m",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                            )
+                                        }
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -494,16 +522,7 @@ private fun AppBlockRow(
     item: BlockedAppItem,
     onToggle: (Boolean) -> Unit
 ) {
-    val context = LocalContext.current
-    var iconDrawable by remember(item.packageName) { mutableStateOf<Drawable?>(null) }
-
-    LaunchedEffect(item.packageName) {
-        try {
-            iconDrawable = context.packageManager.getApplicationIcon(item.packageName)
-        } catch (_: Exception) {
-            iconDrawable = null
-        }
-    }
+    val iconBitmap = rememberAppIconBitmap(packageName = item.packageName, iconSizePx = 64)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -524,17 +543,14 @@ private fun AppBlockRow(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (iconDrawable != null) {
-                val bitmap = remember(iconDrawable) { iconDrawable?.toBitmap(64, 64) }
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = item.appName,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                    )
-                }
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap,
+                    contentDescription = item.appName,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                )
             } else {
                 Box(
                     modifier = Modifier
@@ -630,7 +646,7 @@ private fun PermissionHealthCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Android requires Overlay and Usage Access permissions to display the Focus Shield above distracting apps.",
+                text = "Android requires Overlay and Usage Access permissions to display Focus Shield over selected distracting apps. Foreground app checks stay strictly on-device and are never uploaded or shared.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

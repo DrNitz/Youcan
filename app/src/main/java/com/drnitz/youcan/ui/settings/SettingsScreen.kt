@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -64,6 +65,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -85,10 +87,11 @@ import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.YoucanApplication
 import com.drnitz.youcan.core.backgrounds.LiveWallpaperDownloadState
 import com.drnitz.youcan.core.backgrounds.LiveWallpaperManager
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
-import com.drnitz.youcan.core.designsystem.components.PinTactileButton
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
+import com.drnitz.youcan.core.designsystem.components.TactileButton
 import com.drnitz.youcan.core.designsystem.components.ThemeSwitch
 import com.drnitz.youcan.core.designsystem.previewColors
+import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
 import com.drnitz.youcan.core.designsystem.tactileSurface
 import com.drnitz.youcan.core.util.PermissionHelper
 import com.drnitz.youcan.core.util.ShortcutHelper
@@ -172,6 +175,79 @@ fun SettingsScreen(
     var wallpaperDim by remember(userPreferences.wallpaperDimAlpha) {
         mutableFloatStateOf(userPreferences.wallpaperDimAlpha)
     }
+    var showOverlayDisclosure by remember { mutableStateOf(false) }
+    var showUsageDisclosure by remember { mutableStateOf(false) }
+    var showPrivacyNoticeDialog by remember { mutableStateOf(false) }
+
+    if (showOverlayDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showOverlayDisclosure = false },
+            title = { Text("Display Over Other Apps") },
+            text = {
+                Text(
+                    "Youcan uses the system overlay permission only when you enable the floating timer pill or Distraction Shield. " +
+                        "It draws timer controls on screen and does not capture screen content."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showOverlayDisclosure = false
+                    PermissionHelper.openOverlaySettings(context)
+                }) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOverlayDisclosure = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showUsageDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showUsageDisclosure = false },
+            title = { Text("App Usage Access Disclosure") },
+            text = {
+                Text(
+                    "Youcan inspects foreground app usage locally on your device to power Digital Balance charts and Focus Shield. " +
+                        "App usage records never leave your phone."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showUsageDisclosure = false
+                    PermissionHelper.openUsageAccessSettings(context)
+                }) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUsageDisclosure = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showPrivacyNoticeDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyNoticeDialog = false },
+            title = { Text("Privacy & On-Device Data") },
+            text = {
+                Text(
+                    "All focus sessions, schedules, reminders, streaks, voice audio processing, and app usage logs stay local on your device.\n\n" +
+                        "Network access is used only when you choose to download optional offline Whisper/ONNX models or live wallpaper presets over HTTPS."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showPrivacyNoticeDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -203,14 +279,16 @@ fun SettingsScreen(
         }
     }
 
+    val bottomClearance = rememberBottomOverlayClearance()
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomClearance),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Study & Timer Intervals Card
         item {
-            PinSoftCard(
+            YoucanCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp)
             ) {
@@ -234,7 +312,7 @@ fun SettingsScreen(
                             )
                         }
 
-                        PinTactileButton(
+                        TactileButton(
                             onClick = {
                                 haptic.success()
                                 val f = focusMinutesText.toIntOrNull() ?: 25
@@ -258,7 +336,7 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // 4 Compact Metric Fields — 2x2 grid on standard widths, stacked on narrow screens or scaled fonts
+                    // 4 Compact Metric Fields: 2x2 grid on standard widths, stacked on narrow screens or scaled fonts
                     ResponsiveSettingFieldPair(
                         first = { fieldModifier ->
                             OutlinedTextField(
@@ -353,7 +431,7 @@ fun SettingsScreen(
 
         // 2. Aesthetic Design Style & Themes
         item {
-            PinSoftCard(
+            YoucanCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp)
             ) {
@@ -873,7 +951,7 @@ fun SettingsScreen(
 
         // 3. Floating Tools & Focus Shield
         item {
-            PinSoftCard(
+            YoucanCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp)
             ) {
@@ -907,7 +985,7 @@ fun SettingsScreen(
                                     onSetFloatingDock(true)
                                     FloatingOverlayService.start(context)
                                 } else {
-                                    PermissionHelper.openOverlaySettings(context)
+                                    showOverlayDisclosure = true
                                 }
                             } else {
                                 onSetFloatingDock(false)
@@ -1059,7 +1137,7 @@ fun SettingsScreen(
                 }
             }
 
-            PinSoftCard(
+            YoucanCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp)
             ) {
@@ -1140,11 +1218,27 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedButton(
-                        onClick = { PermissionHelper.openUsageAccessSettings(context) },
+                        onClick = {
+                            if (PermissionHelper.hasUsageStatsPermission(context)) {
+                                PermissionHelper.openUsageAccessSettings(context)
+                            } else {
+                                showUsageDisclosure = true
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Configure App Usage Access", style = MaterialTheme.typography.labelSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = { showPrivacyNoticeDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Privacy & On-Device Data Notice", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

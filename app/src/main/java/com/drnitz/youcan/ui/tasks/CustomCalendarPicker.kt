@@ -44,11 +44,14 @@ import java.util.Locale
 fun CustomCalendarPickerDialog(
     initialDate: LocalDate = LocalDate.now(),
     scheduledEpochDays: Set<Long> = emptySet(),
+    minDate: LocalDate? = null,
+    title: String = "Select Date",
     onDateSelected: (LocalDate) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var currentMonth by remember { mutableStateOf(YearMonth.from(initialDate)) }
-    var selectedDate by remember { mutableStateOf(initialDate) }
+    val effectiveInitial = if (minDate != null && initialDate.isBefore(minDate)) minDate else initialDate
+    var currentMonth by remember { mutableStateOf(YearMonth.from(effectiveInitial)) }
+    var selectedDate by remember { mutableStateOf(effectiveInitial) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -59,24 +62,26 @@ fun CustomCalendarPickerDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Select Date",
+                    text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
-                Surface(
-                    onClick = {
-                        val today = LocalDate.now()
-                        selectedDate = today
-                        currentMonth = YearMonth.from(today)
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = "Today",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                val today = LocalDate.now()
+                if (minDate == null || !today.isBefore(minDate)) {
+                    Surface(
+                        onClick = {
+                            selectedDate = today
+                            currentMonth = YearMonth.from(today)
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "Today",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
         },
@@ -172,6 +177,7 @@ fun CustomCalendarPickerDialog(
                                 val isSelected = date == selectedDate
                                 val isToday = date == LocalDate.now()
                                 val hasPlans = scheduledEpochDays.contains(date.toEpochDay())
+                                val isDisabled = minDate != null && date.isBefore(minDate)
 
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally
@@ -182,19 +188,23 @@ fun CustomCalendarPickerDialog(
                                             .clip(CircleShape)
                                             .background(
                                                 when {
-                                                    isSelected -> MaterialTheme.colorScheme.primary
+                                                    isSelected && !isDisabled -> MaterialTheme.colorScheme.primary
                                                     isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                                                     else -> Color.Transparent
                                                 }
                                             )
-                                            .clickable { selectedDate = date },
+                                            .clickable(enabled = !isDisabled) { selectedDate = date },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = "$dayNum",
                                             fontSize = 13.sp,
                                             fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                            color = when {
+                                                isDisabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                                isSelected -> MaterialTheme.colorScheme.onPrimary
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            }
                                         )
                                     }
                                     Box(

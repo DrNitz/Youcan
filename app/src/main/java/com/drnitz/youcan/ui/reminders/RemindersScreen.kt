@@ -11,15 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -39,22 +36,29 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
+import com.drnitz.youcan.core.designsystem.rememberCurrentMinuteDateTime
 import com.drnitz.youcan.core.designsystem.rememberFabBottomMargin
 import com.drnitz.youcan.core.util.PermissionHelper
 import com.drnitz.youcan.core.util.WidgetPinningHelper
 import com.drnitz.youcan.domain.model.StudyReminderItem
 import com.drnitz.youcan.widget.RemindersWidgetReceiver
+import java.time.LocalDate
+import java.time.LocalDateTime
 
 @Composable
 fun RemindersScreen(
     reminders: List<StudyReminderItem>,
     onToggleReminder: (StudyReminderItem, Boolean) -> Unit,
     onDeleteReminder: (StudyReminderItem) -> Unit,
-    onAddReminder: (title: String, hour: Int, minute: Int, daysOfWeek: List<Int>) -> Unit,
+    onAddReminder: (title: String, hour: Int, minute: Int, daysOfWeek: List<Int>, oneOffDate: LocalDate?) -> Unit,
+    onToggleReminderCompleted: ((StudyReminderItem) -> Unit)? = null,
+    onRescheduleReminder: ((StudyReminderItem, String, Int, Int, List<Int>, LocalDate?) -> Unit)? = null,
+    now: LocalDateTime = rememberCurrentMinuteDateTime(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingReminder by remember { mutableStateOf<StudyReminderItem?>(null) }
     val canScheduleExact = remember { PermissionHelper.canScheduleExactAlarms(context) }
 
     val listBottomPadding = rememberBottomOverlayClearance(hasFab = true, basePadding = 16.dp)
@@ -125,47 +129,50 @@ fun RemindersScreen(
                 }
             }
 
-        if (reminders.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 40.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.NotificationsActive,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    Text(
-                        text = "No study reminders scheduled",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (reminders.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        Text(
+                            text = "No study reminders scheduled",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                items(reminders, key = { it.id }) { reminder ->
+                    ReminderCard(
+                        reminder = reminder,
+                        onToggle = { isEnabled -> onToggleReminder(reminder, isEnabled) },
+                        onDelete = { onDeleteReminder(reminder) },
+                        onToggleCompleted = onToggleReminderCompleted?.let { cb -> { cb(reminder) } },
+                        onEdit = onRescheduleReminder?.let { { editingReminder = reminder } },
+                        now = now
                     )
                 }
             }
-        } else {
-            items(reminders, key = { it.id }) { reminder ->
-                ReminderCard(
-                    reminder = reminder,
-                    onToggle = { isEnabled -> onToggleReminder(reminder, isEnabled) },
-                    onDelete = { onDeleteReminder(reminder) }
-                )
-            }
         }
-    }
 
-    FloatingActionButton(
-        onClick = { showAddDialog = true },
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .navigationBarsPadding()
-            .padding(bottom = fabBottomMargin, end = 16.dp),
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary
-    ) {
+        FloatingActionButton(
+            onClick = { showAddDialog = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(bottom = fabBottomMargin, end = 16.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = "Add Reminder"
@@ -176,9 +183,20 @@ fun RemindersScreen(
     if (showAddDialog) {
         AddReminderDialog(
             onDismiss = { showAddDialog = false },
-            onSave = { title, hour, min, days ->
-                onAddReminder(title, hour, min, days)
+            onSave = { title, hour, min, days, oneOffDate ->
+                onAddReminder(title, hour, min, days, oneOffDate)
                 showAddDialog = false
+            }
+        )
+    }
+
+    editingReminder?.let { target ->
+        AddReminderDialog(
+            initialReminder = target,
+            onDismiss = { editingReminder = null },
+            onSave = { title, hour, min, days, oneOffDate ->
+                onRescheduleReminder?.invoke(target, title, hour, min, days, oneOffDate)
+                editingReminder = null
             }
         )
     }

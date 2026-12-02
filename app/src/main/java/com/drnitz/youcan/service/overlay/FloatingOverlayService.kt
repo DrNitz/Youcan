@@ -17,6 +17,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +94,9 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
     private var windowManager: WindowManager? = null
     private var overlayComposeView: ComposeView? = null
     private lateinit var layoutParams: WindowManager.LayoutParams
+    private var savedFloatingX = 40
+    private var savedFloatingY = 200
+    private var lastAppliedIslandMode: Boolean? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -121,6 +125,8 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             }
         } catch (e: Exception) {
             android.util.Log.e("FloatingOverlayService", "Failed to start foreground service", e)
+            stopSelf()
+            return
         }
         initOverlayWindow()
     }
@@ -163,6 +169,8 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                 val userPrefs by app.preferences.userPreferencesFlow.collectAsStateWithLifecycle(UserPreferences())
 
                 LaunchedEffect(userPrefs.islandPillEnabled) {
+                    if (lastAppliedIslandMode == userPrefs.islandPillEnabled) return@LaunchedEffect
+                    lastAppliedIslandMode = userPrefs.islandPillEnabled
                     val lp = this@FloatingOverlayService.layoutParams
                     if (userPrefs.islandPillEnabled) {
                         lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -170,13 +178,14 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                         lp.y = 8
                     } else {
                         lp.gravity = Gravity.TOP or Gravity.START
-                        lp.x = 40
-                        lp.y = 200
+                        lp.x = savedFloatingX
+                        lp.y = savedFloatingY
                     }
-                    windowManager?.updateViewLayout(this@apply, lp)
+                    runCatching { windowManager?.updateViewLayout(this@apply, lp) }
                 }
 
                 YoucanTheme(
+                    darkTheme = userPrefs.isDarkMode ?: isSystemInDarkTheme(),
                     amoled = userPrefs.amoledModeEnabled,
                     pomodoroTheme = userPrefs.pomodoroTheme,
                     themeStyle = userPrefs.themeStyle
@@ -196,7 +205,11 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                             if (!userPrefs.islandPillEnabled) {
                                 this@FloatingOverlayService.layoutParams.x += dx.roundToInt()
                                 this@FloatingOverlayService.layoutParams.y += dy.roundToInt()
-                                windowManager?.updateViewLayout(this@apply, this@FloatingOverlayService.layoutParams)
+                                savedFloatingX = this@FloatingOverlayService.layoutParams.x
+                                savedFloatingY = this@FloatingOverlayService.layoutParams.y
+                                runCatching {
+                                    windowManager?.updateViewLayout(this@apply, this@FloatingOverlayService.layoutParams)
+                                }
                             }
                         },
                         onClose = { stopSelf() },
@@ -209,7 +222,13 @@ class FloatingOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             }
         }
 
-        windowManager?.addView(overlayComposeView, layoutParams)
+        try {
+            windowManager?.addView(overlayComposeView, layoutParams)
+        } catch (e: Exception) {
+            android.util.Log.e("FloatingOverlayService", "Failed to attach overlay window", e)
+            overlayComposeView = null
+            stopSelf()
+        }
     }
 
     private fun buildServiceNotification(): Notification {

@@ -20,7 +20,8 @@ import kotlin.math.roundToInt
 
 class StreakRepository(
     private val sessionDao: SessionDao,
-    private val streakFreezeDao: StreakFreezeDao
+    private val streakFreezeDao: StreakFreezeDao,
+    private val context: android.content.Context? = null
 ) {
 
     val allFreezes: Flow<List<StreakFreezeEntity>> = streakFreezeDao.getAllFreezes()
@@ -29,7 +30,10 @@ class StreakRepository(
         streakFreezeDao.insertFreeze(
             StreakFreezeEntity(dateEpochDay = date.toEpochDay())
         )
-        runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(com.drnitz.youcan.YoucanApplication.instance) }
+        runCatching {
+            val appContext = context?.applicationContext ?: com.drnitz.youcan.YoucanApplication.instance
+            com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(appContext)
+        }
     }
 
     suspend fun isDateFrozen(date: LocalDate): Boolean {
@@ -265,7 +269,7 @@ class StreakRepository(
                     deltaPercent != null && deltaPercent > 0 ->
                         add("You focused $deltaPercent% more this week than last week (${thisWeekTotal}m vs ${lastWeekTotal}m).")
                     deltaPercent != null && deltaPercent < 0 ->
-                        add("This week sits at ${thisWeekTotal}m vs ${lastWeekTotal}m last week — one session closes the gap.")
+                        add("This week sits at ${thisWeekTotal}m vs ${lastWeekTotal}m last week. One session closes the gap.")
                     thisWeekTotal > 0 ->
                         add("You logged ${thisWeekTotal}m of focus across ${currentWeekDays.count { it.minutes > 0 }} day(s) this week.")
                 }

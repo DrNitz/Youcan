@@ -214,13 +214,15 @@ class CountdownRepository(
         for (offset in item.reminderOffsetsMinutes) {
             val triggerMillis = item.targetEpochMillis - (offset * 60 * 1000L)
             if (triggerMillis > now) {
+                val requestCode = ExactAlarmReceiver.countdownRequestCode(item.id, offset)
                 val intent = Intent(context, ExactAlarmReceiver::class.java).apply {
-                    putExtra("reminder_id", (item.id * 1000L) + (offset % 1000))
+                    putExtra(ExactAlarmReceiver.EXTRA_REMINDER_ID, item.id)
                     val tag = item.subject.ifBlank { "Milestone" }
-                    putExtra("reminder_title", "${item.title} ($tag) is in ${formatOffset(offset)}")
-                    putExtra("is_countdown", true)
+                    putExtra(ExactAlarmReceiver.EXTRA_REMINDER_TITLE, "${item.title} ($tag) is in ${formatOffset(offset)}")
+                    putExtra(ExactAlarmReceiver.EXTRA_IS_COUNTDOWN, true)
+                    putExtra(ExactAlarmReceiver.EXTRA_ALARM_TYPE, ExactAlarmReceiver.TYPE_COUNTDOWN)
+                    putExtra(ExactAlarmReceiver.EXTRA_NOTIFICATION_ID, requestCode)
                 }
-                val requestCode = ((item.id % 100000) * 1000 + (offset % 1000)).toInt()
                 val pendingIntent = PendingIntent.getBroadcast(
                     context,
                     requestCode,
@@ -251,7 +253,7 @@ class CountdownRepository(
     fun cancelCountdownAlarms(item: CountdownItem) {
         for (offset in item.reminderOffsetsMinutes) {
             val intent = Intent(context, ExactAlarmReceiver::class.java)
-            val requestCode = ((item.id % 100000) * 1000 + (offset % 1000)).toInt()
+            val requestCode = ExactAlarmReceiver.countdownRequestCode(item.id, offset)
             val pendingIntent = PendingIntent.getBroadcast(
                 context,
                 requestCode,
@@ -260,6 +262,7 @@ class CountdownRepository(
             )
             if (pendingIntent != null) {
                 alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
             }
         }
     }

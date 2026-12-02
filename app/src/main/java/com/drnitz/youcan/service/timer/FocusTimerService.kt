@@ -24,16 +24,21 @@ import com.drnitz.youcan.domain.model.TimerStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class FocusTimerService : Service() {
 
-    private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
+    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var timerJob: Job? = null
+    private var commandJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var sessionStartTimeMillis: Long = 0L
 
@@ -45,7 +50,6 @@ class FocusTimerService : Service() {
     override fun onCreate() {
         super.onCreate()
         activeService = this
-        acquireWakeLock()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -86,12 +90,15 @@ class FocusTimerService : Service() {
             }
         } catch (e: Exception) {
             android.util.Log.e("FocusTimerService", "Failed to promote service to foreground", e)
+            stopSelf()
         }
     }
 
     private fun startTimer(subject: String, note: String, customMinutes: Int? = null) {
-        serviceScope.launch {
+        commandJob?.cancel()
+        commandJob = serviceScope.launch {
             val userPrefs = app.preferences.userPreferencesFlow.first()
+            if (!isActive) return@launch
             val defaultDurationSeconds = if (customMinutes != null && customMinutes > 0) {
                 customMinutes * 60
             } else {
@@ -99,8 +106,8 @@ class FocusTimerService : Service() {
             }
             sessionStartTimeMillis = System.currentTimeMillis()
             val current = TimerStateManager.snapshot.value
-            val totalSeconds = if (customMinutes != null && customMinutes > 0) {
-                customMinutes * 60
+            val totalSeconds = if (customDurationMinutesOrPositive(customMinutes)) {
+                customMinutes!! * 60
             } else if (current.totalSeconds > 0) {
                 current.totalSeconds
             } else {
@@ -126,6 +133,7 @@ class FocusTimerService : Service() {
                 )
             )
 
+            acquireWakeLock()
             promoteToForeground()
 
             if (userPrefs.appBlockerEnabled &&
@@ -139,7 +147,11 @@ class FocusTimerService : Service() {
         }
     }
 
+    private fun customDurationMinutesOrPositive(customMinutes: Int?): Boolean =
+        customMinutes != null && customMinutes > 0
+
     private fun resumeTimer() {
+        commandJob?.cancel()
         val current = TimerStateManager.snapshot.value
         val remaining = if (current.remainingSeconds > 0) current.remainingSeconds else (25 * 60)
         val targetEnd = if (current.status == TimerStatus.RUNNING && current.targetEndRealtime > SystemClock.elapsedRealtime()) {
@@ -154,10 +166,12 @@ class FocusTimerService : Service() {
                 targetEndRealtime = targetEnd
             )
         )
+        acquireWakeLock()
         promoteToForeground()
 
-        serviceScope.launch {
+        commandJob = serviceScope.launch {
             val userPrefs = app.preferences.userPreferencesFlow.first()
+            if (!isActive) return@launch
             if (userPrefs.appBlockerEnabled &&
                 PermissionHelper.hasOverlayPermission(this@FocusTimerService) &&
                 PermissionHelper.hasUsageStatsPermission(this@FocusTimerService)
@@ -170,7 +184,9 @@ class FocusTimerService : Service() {
     }
 
     private fun pauseTimer() {
+        commandJob?.cancel()
         timerJob?.cancel()
+        releaseWakeLock()
         val current = TimerStateManager.snapshot.value
         val now = SystemClock.elapsedRealtime()
         val remaining = if (current.targetEndRealtime > 0L) {
@@ -190,6 +206,7 @@ class FocusTimerService : Service() {
     }
 
     private fun stopTimer() {
+        commandJob?.cancel()
         timerJob?.cancel()
         val current = TimerStateManager.snapshot.value
         val now = SystemClock.elapsedRealtime()
@@ -204,7 +221,7 @@ class FocusTimerService : Service() {
             val endMillis = System.currentTimeMillis()
             val subject = current.subject
             val note = current.note
-            serviceScope.launch(Dispatchers.IO) {
+            serviceScope.launch(NonCancellable + Dispatchers.IO) {
                 sessionRepo.logSession(
                     startTime = startMillis,
                     endTime = endMillis,
@@ -225,7 +242,7 @@ class FocusTimerService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.cancel(NOTIFICATION_ID)
 
-        serviceScope.launch {
+        serviceScope.launch(NonCancellable + Dispatchers.IO) {
             val userPrefs = app.preferences.userPreferencesFlow.first()
             if (userPrefs.blockDuringFocusOnly) {
                 com.drnitz.youcan.service.blocker.AppBlockerService.stop(this@FocusTimerService)
@@ -236,9 +253,10 @@ class FocusTimerService : Service() {
     }
 
     private fun skipToNextPhase() {
+        commandJob?.cancel()
         timerJob?.cancel()
         val current = TimerStateManager.snapshot.value
-        serviceScope.launch {
+        commandJob = serviceScope.launch {
             advancePhase(current, completedNaturally = false)
         }
     }
@@ -341,7 +359,7 @@ class FocusTimerService : Service() {
         val snapshot = TimerStateManager.snapshot.value
         val minutes = snapshot.remainingSeconds / 60
         val seconds = snapshot.remainingSeconds % 60
-        val timeString = String.format("%02d:%02d", minutes, seconds)
+        val timeString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
         val phaseName = snapshot.phase.displayName
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -384,17 +402,27 @@ class FocusTimerService : Service() {
     }
 
     private fun updateNotification() {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, buildNotification())
+        if (!PermissionHelper.hasNotificationPermission(this)) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        try {
+            manager.notify(NOTIFICATION_ID, buildNotification())
+        } catch (_: SecurityException) {
+            // Notification permission revoked while running
+        }
     }
 
     private fun acquireWakeLock() {
-        if (wakeLock == null) {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Youcan:TimerWakeLock").apply {
-                setReferenceCounted(false)
-                acquire(24 * 60 * 60 * 1000L) // 24 hours max safeguard
+        val existing = wakeLock
+        if (existing != null) {
+            if (!existing.isHeld) {
+                runCatching { existing.acquire(24 * 60 * 60 * 1000L) }
             }
+            return
+        }
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Youcan:TimerWakeLock").apply {
+            setReferenceCounted(false)
+            acquire(24 * 60 * 60 * 1000L) // 24 hours max safeguard
         }
     }
 
@@ -411,8 +439,10 @@ class FocusTimerService : Service() {
         if (activeService === this) {
             activeService = null
         }
+        commandJob?.cancel()
         timerJob?.cancel()
         releaseWakeLock()
+        serviceScope.cancel()
         super.onDestroy()
     }
 

@@ -1,9 +1,31 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+val releaseStoreFilePath = (keystoreProperties.getProperty("storeFile")
+    ?: System.getenv("YOUCAN_KEYSTORE_PATH"))?.takeIf { it.isNotBlank() }
+val releaseStorePassword = (keystoreProperties.getProperty("storePassword")
+    ?: System.getenv("YOUCAN_KEYSTORE_PASSWORD"))?.takeIf { it.isNotBlank() }
+val releaseKeyAlias = (keystoreProperties.getProperty("keyAlias")
+    ?: System.getenv("YOUCAN_KEY_ALIAS"))?.takeIf { it.isNotBlank() }
+val releaseKeyPassword = (keystoreProperties.getProperty("keyPassword")
+    ?: System.getenv("YOUCAN_KEY_PASSWORD"))?.takeIf { it.isNotBlank() }
+val hasReleaseSigning = releaseStoreFilePath != null &&
+    file(releaseStoreFilePath).exists() &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
 
 android {
     namespace = "com.drnitz.youcan"
@@ -21,12 +43,35 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            }
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

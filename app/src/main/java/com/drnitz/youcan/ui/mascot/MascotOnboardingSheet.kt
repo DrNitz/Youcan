@@ -46,7 +46,7 @@ import com.drnitz.youcan.domain.model.MascotItem
  */
 @Composable
 fun MascotOnboardingDialog(
-    prebuiltMascot: MascotItem = MascotRepository.defaultPrebuiltMascot(),
+    prebuiltMascot: MascotItem = MascotRepository.defaultPrebuiltCatMascot(),
     onUsePrebuilt: () -> Unit,
     onCreateFromPhoto: () -> Unit
 ) {
@@ -108,7 +108,7 @@ fun MascotOnboardingDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Meet Dr. Focus — or upload a photo of your mom, dad, sibling, pet, friend, boss, or trainer and convert it on-device into a cartoon buddy who keeps you on schedule.",
+                    text = "Meet Mochi and Dr. Focus, or upload a photo of your mom, dad, sibling, pet, friend, boss, or trainer and convert it on-device into a companion who keeps you on schedule.",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -129,19 +129,11 @@ fun MascotOnboardingDialog(
                             .padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(156.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            MascotAvatar(
-                                mascot = prebuiltMascot,
-                                size = 148.dp,
-                                animateBreathing = true
-                            )
-                        }
+                        MascotAvatar(
+                            mascot = prebuiltMascot,
+                            size = 152.dp,
+                            animateBreathing = true
+                        )
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -165,7 +157,7 @@ fun MascotOnboardingDialog(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "“Steady vitals, sharp mind. Stay on schedule.”",
+                            text = "“Close the app. Back to work.”",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center

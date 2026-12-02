@@ -50,3 +50,9 @@
 # ONNX Runtime Android
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+
+# WorkManager & Glance Widget Entrypoints
+-keep class * extends androidx.work.CoroutineWorker { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { *; }

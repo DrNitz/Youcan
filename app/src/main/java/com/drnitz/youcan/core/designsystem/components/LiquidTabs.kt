@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -33,6 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.core.designsystem.tactileSurface
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 
-data class PinTabItem(
+data class LiquidTabItem(
     val title: String,
     val icon: ImageVector? = null,
     val count: Int? = null
@@ -49,22 +54,7 @@ data class PinTabItem(
 
 @Composable
 fun LiquidTabs(
-    tabs: List<PinTabItem>,
-    selectedIndex: Int,
-    onTabSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    PinLiquidTabs(
-        tabs = tabs,
-        selectedIndex = selectedIndex,
-        onTabSelected = onTabSelected,
-        modifier = modifier
-    )
-}
-
-@Composable
-fun PinLiquidTabs(
-    tabs: List<PinTabItem>,
+    tabs: List<LiquidTabItem>,
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -76,11 +66,11 @@ fun PinLiquidTabs(
 
     val isMovingForward = selectedIndex >= previousIndex
 
-    val leadSpring = spring<androidx.compose.ui.unit.Dp>(
+    val leadSpring = spring<Dp>(
         dampingRatio = 0.74f,
         stiffness = Spring.StiffnessMedium
     )
-    val lagSpring = spring<androidx.compose.ui.unit.Dp>(
+    val lagSpring = spring<Dp>(
         dampingRatio = 0.80f,
         stiffness = Spring.StiffnessMediumLow
     )
@@ -90,7 +80,7 @@ fun PinLiquidTabs(
 
     val outerPadding = 4.dp
     val tabSpacing = 4.dp
-    val tabHeight = 38.dp
+    val tabHeight = 44.dp
 
     BoxWithConstraints(
         modifier = modifier
@@ -133,7 +123,9 @@ fun PinLiquidTabs(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(tabSpacing),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -157,6 +149,10 @@ fun PinLiquidTabs(
                         .weight(1f)
                         .height(tabHeight)
                         .clip(RoundedCornerShape(16.dp))
+                        .semantics {
+                            role = Role.Tab
+                            selected = isSelected
+                        }
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null

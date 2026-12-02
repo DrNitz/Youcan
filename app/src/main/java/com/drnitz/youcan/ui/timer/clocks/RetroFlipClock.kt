@@ -263,7 +263,8 @@ private fun FlipCardUnit(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Black,
                         fontSize = 44.sp,
-                        letterSpacing = (-1).sp
+                        letterSpacing = (-1).sp,
+                        fontFeatureSettings = "tnum"
                     ),
                     color = MaterialTheme.colorScheme.onBackground
                 )

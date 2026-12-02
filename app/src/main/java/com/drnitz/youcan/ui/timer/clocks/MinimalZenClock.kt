@@ -197,7 +197,8 @@ fun MinimalZenClock(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-1).sp
+                            letterSpacing = (-1).sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -226,7 +227,8 @@ fun MinimalZenClock(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-1).sp
+                            letterSpacing = (-1).sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = MaterialTheme.colorScheme.onBackground
                     )

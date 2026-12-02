@@ -3,7 +3,6 @@ package com.drnitz.youcan.core.designsystem.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -12,10 +11,10 @@ import androidx.compose.ui.unit.dp
 import com.drnitz.youcan.core.designsystem.tactileSurface
 
 /**
- * PinUI-inspired Soft Card with theme-reactive tactile depth, soft borders, and soft corners.
+ * Primary surface card respecting the active ThemeStyle (Claymorphism, Neumorphism, Monochrome).
  */
 @Composable
-fun PinSoftCard(
+fun YoucanCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
     containerColor: Color? = null,

@@ -271,7 +271,7 @@ fun UsageScreen(
                                 text = when {
                                     usageList.isEmpty() -> "No app activity recorded for this day"
                                     searchQuery.isNotBlank() -> "No apps match \"$searchQuery\""
-                                    selectedFilter == UsageFilter.PRODUCTIVE -> "No Productive apps tagged yet — tap the check badge on an app"
+                                    selectedFilter == UsageFilter.PRODUCTIVE -> "No Productive apps tagged yet. Tap the check badge on an app."
                                     selectedFilter == UsageFilter.DISTRACTING -> "No Distracting apps flagged yet"
                                     selectedFilter == UsageFilter.IN_FOCUS -> "Zero apps opened during focus sessions"
                                     else -> "No app usage recorded"

@@ -48,15 +48,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.drnitz.youcan.core.designsystem.components.PinTactileButton
+import com.drnitz.youcan.core.designsystem.components.TactileButton
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.TimerStatus
 
 /**
- * Astryx by Meta-inspired Pomodoro Controls.
- *
- * Provides a clean, prominent Start pill when idle, and a balanced
- * 3-button tactile dock (Stop, Pause/Resume, Skip) during active focus.
+ * Pomodoro focus playback controls: a Start pill when idle, and a 3-button dock while running.
  */
 @Composable
 fun TimerControls(
@@ -73,19 +70,7 @@ fun TimerControls(
     val haptic = rememberHapticFeedback()
 
     if (status == TimerStatus.IDLE || status == TimerStatus.COMPLETED) {
-        // Idle state: Clean, prominent Astryx Start Focus capsule pill
-        val heroInteraction = remember { MutableInteractionSource() }
-        val isPressed by heroInteraction.collectIsPressedAsState()
-        val pillScale by animateFloatAsState(
-            targetValue = if (isPressed) 0.95f else 1.0f,
-            animationSpec = spring(
-                dampingRatio = 0.82f,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "start_pill_scale"
-        )
-
-        PinTactileButton(
+        TactileButton(
             onClick = {
                 haptic.success()
                 onStart()
@@ -114,14 +99,14 @@ fun TimerControls(
             )
         }
     } else {
-        // Active Running / Paused state: Balanced 3-button Astryx dock
+        // Active Running / Paused state: Balanced 3-button dock
         Row(
             modifier = modifier,
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Stop Button (Tactile circle)
-            PinTactileButton(
+            TactileButton(
                 onClick = {
                     haptic.heavyClick()
                     onStop()
@@ -140,7 +125,7 @@ fun TimerControls(
             }
 
             // Primary Hero Button (Pause / Resume)
-            PinTactileButton(
+            TactileButton(
                 onClick = {
                     haptic.success()
                     if (status == TimerStatus.RUNNING) onPause() else onResume()
@@ -177,7 +162,7 @@ fun TimerControls(
             }
 
             // Skip Phase Button (Tactile circle)
-            PinTactileButton(
+            TactileButton(
                 onClick = {
                     haptic.standardClick()
                     onSkip()

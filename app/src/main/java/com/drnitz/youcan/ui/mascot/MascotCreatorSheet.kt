@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,21 +26,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -70,8 +78,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -90,9 +98,8 @@ import kotlin.math.roundToInt
 
 /**
  * Interactive ONNX Mascot Creator Dialog.
- *
- * Uses a non-swipe-dismissible Dialog container instead of a draggable bottom sheet so
- * photo panning, pinch-zooming, and mask touch-up strokes never fight sheet dismissal.
+ * Adapts cleanly across compact phones, landscape phones, and tablets, with continuous
+ * mask segment brushing, adjustable brush size, stroke undo, and contrast grid switching.
  */
 @Composable
 fun MascotCreatorSheet(
@@ -117,14 +124,19 @@ fun MascotCreatorSheet(
         onGeneratePreview = viewModel::generatePreview,
         onReturnToCrop = viewModel::returnToCrop,
         onBrushModeChanged = viewModel::setBrushMode,
-        onBrushStroke = { nx, ny -> viewModel.applyMaskBrushStroke(nx, ny) },
+        onBrushRadiusChanged = viewModel::setBrushRadius,
+        onToggleCheckerboard = viewModel::toggleCheckerboardBackdrop,
+        onStrokeStart = viewModel::beginMaskStroke,
+        onStrokeSegment = viewModel::applyMaskBrushSegment,
+        onStrokeEnd = viewModel::commitMaskStroke,
+        onUndoStroke = viewModel::undoLastMaskStroke,
         onStickerOutlineChanged = viewModel::setStickerOutline,
-        onSaveMascot = { name, rel, tone, line ->
+        onSaveMascot = { name, rel, tone, messages ->
             viewModel.saveCreatedMascot(
                 name = name,
                 relationship = rel,
                 tone = tone,
-                customLine = line,
+                customMessages = messages,
                 onSaved = onMascotCreated
             )
         }
@@ -143,18 +155,22 @@ private fun MascotCreatorDialogContent(
     onGeneratePreview: () -> Unit,
     onReturnToCrop: () -> Unit,
     onBrushModeChanged: (MascotBrushMode) -> Unit,
-    onBrushStroke: (Float, Float) -> Unit,
+    onBrushRadiusChanged: (Float) -> Unit,
+    onToggleCheckerboard: () -> Unit,
+    onStrokeStart: () -> Unit,
+    onStrokeSegment: (Float, Float, Float, Float) -> Unit,
+    onStrokeEnd: () -> Unit,
+    onUndoStroke: () -> Unit,
     onStickerOutlineChanged: (Boolean) -> Unit,
-    onSaveMascot: (String, MascotRelationship, MascotTone, String) -> Unit
+    onSaveMascot: (String, MascotRelationship, MascotTone, List<String>) -> Unit
 ) {
     val haptic = rememberHapticFeedback()
-    val scrollState = rememberScrollState()
     var isCanvasInteracting by remember { mutableStateOf(false) }
 
     var selectedRelationship by remember { mutableStateOf(MascotRelationship.MOM) }
     var nameText by remember { mutableStateOf(MascotRelationship.MOM.defaultName) }
     var selectedTone by remember { mutableStateOf(MascotRelationship.MOM.defaultTone) }
-    var customLineText by remember { mutableStateOf("") }
+    var customMessages by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -164,329 +180,185 @@ private fun MascotCreatorDialogContent(
         }
     }
 
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
+            dismissOnClickOutside = false,
+            decorFitsSystemWindows = false
         )
     ) {
-        Surface(
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 20.dp)
-                .widthIn(max = 520.dp)
-                .heightIn(max = (screenHeightDp * 0.90f).dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding(),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            val availW = maxWidth
+            val availH = maxHeight
+            val isPhoneLandscape = availW > availH && availH < 520.dp
+            val isLargeTablet = availW >= 840.dp && availH >= 520.dp
+            val isMediumSplit = (availW in 600.dp..839.dp) || isPhoneLandscape
+            val useTwoPane = (isLargeTablet || isMediumSplit) && creatorState.sourceBitmap != null
+
+            val dialogMaxWidth = when {
+                isLargeTablet -> 920.dp
+                useTwoPane -> 760.dp
+                else -> 500.dp
+            }
+            val outerPadH = if (availW < 600.dp) 10.dp else 20.dp
+            val outerPadV = if (availH < 640.dp) 8.dp else 16.dp
+            val innerPad = if (availW < 600.dp) 14.dp else 20.dp
+
+            val canvasMaxSize: Dp = when {
+                isLargeTablet -> min(340f, availH.value * 0.50f).dp
+                useTwoPane -> min(280f, availH.value * 0.56f).dp
+                availH < 640.dp -> 210.dp
+                else -> min(256f, availH.value * 0.34f).dp
+            }
+
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(horizontal = outerPadH, vertical = outerPadV)
+                    .widthIn(max = dialogMaxWidth)
+                    .heightIn(max = (availH * 0.94f)),
+                shape = RoundedCornerShape(if (availW < 600.dp) 22.dp else 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 8.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "CREATE CUSTOM MASCOT",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Turn Any Photo Into a Cartoon Buddy",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(scrollState, enabled = !isCanvasInteracting)
-                        .padding(bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = innerPad, vertical = if (availH < 640.dp) 12.dp else 16.dp)
                 ) {
-                    if (modelState !is MascotModelsDownloadState.Ready) {
-                        OnnxModelsBanner(
-                            state = modelState,
-                            onDownloadClick = onDownloadModels
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            haptic.lightClick()
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
+                    // Compact Top Bar
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (creatorState.sourceBitmap == null) {
-                                "Choose Photo (Person, Pet, Anyone)"
-                            } else {
-                                "Change Photo"
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-
-                    if (creatorState.errorMessage != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = creatorState.errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    val sourceBitmap = creatorState.sourceBitmap
-                    if (sourceBitmap != null) {
-                        val processed = creatorState.processedResult
-
-                        if (processed == null) {
-                            Text(
-                                text = "1. Frame Subject (1:1 • 512×512 PNG)",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                text = "Create Your Buddy",
+                                style = if (availW < 600.dp) {
+                                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                } else {
+                                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                }
                             )
                             Text(
-                                text = "Drag or pinch inside the frame to center the face or pet.",
+                                text = "Turn a photo into a clean transparent cutout",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close creator")
+                        }
+                    }
 
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                SquareCropPreview(
-                                    bitmap = sourceBitmap,
-                                    centerXNorm = creatorState.cropCenterX,
-                                    centerYNorm = creatorState.cropCenterY,
-                                    zoom = creatorState.cropZoom,
-                                    onCropChanged = onCropChanged,
-                                    onInteractionActive = { active -> isCanvasInteracting = active },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .widthIn(max = 310.dp)
-                                )
-                            }
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Zoom",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.width(48.dp)
-                                )
-                                Slider(
-                                    value = creatorState.cropZoom,
-                                    onValueChange = {
-                                        onCropChanged(creatorState.cropCenterX, creatorState.cropCenterY, it)
-                                    },
-                                    valueRange = 1f..3.0f,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                    if (useTwoPane) {
+                        // Adaptive Two-Pane Studio for Tablets & Landscape Phones
+                        val sourceBitmap = creatorState.sourceBitmap!!
+                        val processed = creatorState.processedResult
 
-                            StyleSelectorRow(
-                                selectedStyle = creatorState.style,
-                                onSelectStyle = onStyleSelected
-                            )
-
-                            Button(
-                                onClick = {
-                                    haptic.standardClick()
-                                    onGeneratePreview()
-                                },
-                                enabled = !creatorState.isProcessing,
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                            horizontalArrangement = Arrangement.spacedBy(if (isLargeTablet) 24.dp else 16.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            // Left Pane: Photo Stage & Erase Tools stay visible without scrolling away
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp),
-                                shape = RoundedCornerShape(16.dp)
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState(), enabled = !isCanvasInteracting),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (creatorState.isProcessing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                CreatorPhotoPickerAndTip(
+                                    hasSource = true,
+                                    modelState = modelState,
+                                    errorMessage = creatorState.errorMessage,
+                                    onPickPhoto = {
+                                        haptic.lightClick()
+                                        photoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    onDownloadModels = onDownloadModels
+                                )
+
+                                if (processed == null) {
+                                    CropStageSection(
+                                        sourceBitmap = sourceBitmap,
+                                        creatorState = creatorState,
+                                        canvasMaxSize = canvasMaxSize,
+                                        onCropChanged = onCropChanged,
+                                        onInteractionActive = { isCanvasInteracting = it },
+                                        onGeneratePreview = {
+                                            haptic.standardClick()
+                                            onGeneratePreview()
+                                        }
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(creatorState.statusMessage ?: "Processing with ONNX...")
                                 } else {
-                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (creatorState.style == MascotCartoonStyle.STICKER_ORIGINAL) {
-                                            "Remove Background (Clean Cutout)"
-                                        } else {
-                                            "Cartoonize & Remove Background"
+                                    CutoutAndBrushStageSection(
+                                        creatorState = creatorState,
+                                        canvasMaxSize = canvasMaxSize,
+                                        onReturnToCrop = onReturnToCrop,
+                                        onBrushModeChanged = onBrushModeChanged,
+                                        onBrushRadiusChanged = onBrushRadiusChanged,
+                                        onToggleCheckerboard = onToggleCheckerboard,
+                                        onUndoStroke = onUndoStroke,
+                                        onReRun = {
+                                            onBrushModeChanged(MascotBrushMode.NONE)
+                                            onGeneratePreview()
                                         },
-                                        fontWeight = FontWeight.Bold
+                                        onStrokeStart = onStrokeStart,
+                                        onStrokeSegment = onStrokeSegment,
+                                        onStrokeEnd = onStrokeEnd,
+                                        onInteractionActive = { isCanvasInteracting = it }
                                     )
                                 }
                             }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "2. Transparent Preview (${OnnxMascotProcessor.CANONICAL_SIZE}×${OnnxMascotProcessor.CANONICAL_SIZE})",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                                )
-                                OutlinedButton(
-                                    onClick = onReturnToCrop,
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("Re-crop", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
 
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                TransparentResultCanvas(
-                                    bitmap = processed.fullBitmap,
-                                    brushMode = creatorState.brushMode,
-                                    isProcessing = creatorState.isProcessing,
-                                    statusMessage = creatorState.statusMessage,
-                                    onStroke = onBrushStroke,
-                                    onInteractionActive = { active -> isCanvasInteracting = active },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .widthIn(max = 310.dp)
-                                )
-                            }
-
-                            if (processed.lowConfidenceWarning) {
-                                Text(
-                                    text = "Tip: If edges look rough, use Erase BG / Restore below or tap Re-crop.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-
-                            Row(
+                            // Right Pane: Style, Identity, Custom Messages & Save
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                FilterChip(
-                                    selected = creatorState.brushMode == MascotBrushMode.NONE,
-                                    onClick = { onBrushModeChanged(MascotBrushMode.NONE) },
-                                    label = { Text("Preview") }
-                                )
-                                FilterChip(
-                                    selected = creatorState.brushMode == MascotBrushMode.ERASE,
-                                    onClick = { onBrushModeChanged(MascotBrushMode.ERASE) },
-                                    leadingIcon = { Icon(Icons.Rounded.Brush, null, Modifier.size(15.dp)) },
-                                    label = { Text("Erase BG") }
-                                )
-                                FilterChip(
-                                    selected = creatorState.brushMode == MascotBrushMode.RESTORE,
-                                    onClick = { onBrushModeChanged(MascotBrushMode.RESTORE) },
-                                    leadingIcon = { Icon(Icons.Rounded.Brush, null, Modifier.size(15.dp)) },
-                                    label = { Text("Restore") }
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        onBrushModeChanged(MascotBrushMode.NONE)
-                                        onGeneratePreview()
-                                    },
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, null, Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Re-run")
-                                }
-                            }
-
-                            StyleSelectorRow(
-                                selectedStyle = creatorState.style,
-                                onSelectStyle = onStyleSelected
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Die-Cut Sticker Border",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                if (processed == null) {
+                                    StyleSelectorRow(
+                                        selectedStyle = creatorState.style,
+                                        onSelectStyle = onStyleSelected
                                     )
                                     Text(
-                                        text = "Clean white outline around transparent cutout",
+                                        text = "Crop the subject cleanly on the left, then run background removal.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-                                Switch(
-                                    checked = creatorState.stickerOutlineEnabled,
-                                    onCheckedChange = onStickerOutlineChanged
-                                )
-                            }
-
-                            Text(
-                                text = "3. Who Is This?",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                            )
-
-                            val relationships = remember {
-                                listOf(
-                                    MascotRelationship.MOM,
-                                    MascotRelationship.DAD,
-                                    MascotRelationship.SIBLING,
-                                    MascotRelationship.PET,
-                                    MascotRelationship.FRIEND,
-                                    MascotRelationship.BOSS,
-                                    MascotRelationship.TRAINER,
-                                    MascotRelationship.SELF,
-                                    MascotRelationship.OTHER
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                relationships.forEach { rel ->
-                                    FilterChip(
-                                        selected = selectedRelationship == rel,
-                                        onClick = {
+                                } else {
+                                    CreatorPersonalizationSection(
+                                        selectedStyle = creatorState.style,
+                                        stickerOutlineEnabled = creatorState.stickerOutlineEnabled,
+                                        isProcessing = creatorState.isProcessing,
+                                        selectedRelationship = selectedRelationship,
+                                        nameText = nameText,
+                                        selectedTone = selectedTone,
+                                        customMessages = customMessages,
+                                        onSelectStyle = onStyleSelected,
+                                        onStickerOutlineChanged = onStickerOutlineChanged,
+                                        onRelationshipSelected = { rel ->
                                             val prevDefault = selectedRelationship.defaultName
                                             selectedRelationship = rel
                                             selectedTone = rel.defaultTone
@@ -494,62 +366,630 @@ private fun MascotCreatorDialogContent(
                                                 nameText = rel.defaultName
                                             }
                                         },
-                                        label = { Text(rel.label) }
+                                        onNameChanged = { nameText = it },
+                                        onToneSelected = { selectedTone = it },
+                                        onCustomMessagesChanged = { customMessages = it },
+                                        onSave = {
+                                            haptic.success()
+                                            onSaveMascot(nameText, selectedRelationship, selectedTone, customMessages)
+                                        }
                                     )
                                 }
                             }
-
-                            OutlinedTextField(
-                                value = nameText,
-                                onValueChange = { nameText = it },
-                                label = { Text("Character Name (e.g., Mom, Bruno, Coach)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                MascotTone.entries.forEach { tone ->
-                                    FilterChip(
-                                        selected = selectedTone == tone,
-                                        onClick = { selectedTone = tone },
-                                        label = { Text(tone.label) }
+                        }
+                    } else {
+                        // Single-Column Layout tuned for Compact Phones (canvas sized so tools fit comfortably)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState(), enabled = !isCanvasInteracting),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CreatorPhotoPickerAndTip(
+                                hasSource = creatorState.sourceBitmap != null,
+                                modelState = modelState,
+                                errorMessage = creatorState.errorMessage,
+                                onPickPhoto = {
+                                    haptic.lightClick()
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = customLineText,
-                                onValueChange = { customLineText = it },
-                                label = { Text("Custom Reminder Line (optional)") },
-                                placeholder = { Text("e.g. Put Reels away and finish your study block!") },
-                                maxLines = 2,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Button(
-                                onClick = {
-                                    haptic.success()
-                                    onSaveMascot(nameText, selectedRelationship, selectedTone, customLineText)
                                 },
-                                enabled = !creatorState.isProcessing,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp),
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Set as Active Mascot", fontWeight = FontWeight.Bold)
+                                onDownloadModels = onDownloadModels
+                            )
+
+                            val sourceBitmap = creatorState.sourceBitmap
+                            if (sourceBitmap != null) {
+                                val processed = creatorState.processedResult
+                                if (processed == null) {
+                                    CropStageSection(
+                                        sourceBitmap = sourceBitmap,
+                                        creatorState = creatorState,
+                                        canvasMaxSize = canvasMaxSize,
+                                        onCropChanged = onCropChanged,
+                                        onInteractionActive = { isCanvasInteracting = it },
+                                        onGeneratePreview = {
+                                            haptic.standardClick()
+                                            onGeneratePreview()
+                                        }
+                                    )
+                                    StyleSelectorRow(
+                                        selectedStyle = creatorState.style,
+                                        onSelectStyle = onStyleSelected
+                                    )
+                                } else {
+                                    CutoutAndBrushStageSection(
+                                        creatorState = creatorState,
+                                        canvasMaxSize = canvasMaxSize,
+                                        onReturnToCrop = onReturnToCrop,
+                                        onBrushModeChanged = onBrushModeChanged,
+                                        onBrushRadiusChanged = onBrushRadiusChanged,
+                                        onToggleCheckerboard = onToggleCheckerboard,
+                                        onUndoStroke = onUndoStroke,
+                                        onReRun = {
+                                            onBrushModeChanged(MascotBrushMode.NONE)
+                                            onGeneratePreview()
+                                        },
+                                        onStrokeStart = onStrokeStart,
+                                        onStrokeSegment = onStrokeSegment,
+                                        onStrokeEnd = onStrokeEnd,
+                                        onInteractionActive = { isCanvasInteracting = it }
+                                    )
+
+                                    CreatorPersonalizationSection(
+                                        selectedStyle = creatorState.style,
+                                        stickerOutlineEnabled = creatorState.stickerOutlineEnabled,
+                                        isProcessing = creatorState.isProcessing,
+                                        selectedRelationship = selectedRelationship,
+                                        nameText = nameText,
+                                        selectedTone = selectedTone,
+                                        customMessages = customMessages,
+                                        onSelectStyle = onStyleSelected,
+                                        onStickerOutlineChanged = onStickerOutlineChanged,
+                                        onRelationshipSelected = { rel ->
+                                            val prevDefault = selectedRelationship.defaultName
+                                            selectedRelationship = rel
+                                            selectedTone = rel.defaultTone
+                                            if (nameText.isBlank() || nameText == prevDefault) {
+                                                nameText = rel.defaultName
+                                            }
+                                        },
+                                        onNameChanged = { nameText = it },
+                                        onToneSelected = { selectedTone = it },
+                                        onCustomMessagesChanged = { customMessages = it },
+                                        onSave = {
+                                            haptic.success()
+                                            onSaveMascot(nameText, selectedRelationship, selectedTone, customMessages)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CreatorPhotoPickerAndTip(
+    hasSource: Boolean,
+    modelState: MascotModelsDownloadState,
+    errorMessage: String?,
+    onPickPhoto: () -> Unit,
+    onDownloadModels: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (modelState !is MascotModelsDownloadState.Ready) {
+            OnnxModelsBanner(
+                state = modelState,
+                onDownloadClick = onDownloadModels
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(18.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Pick a clean photo",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Use a single portrait (one person or pet) with a clear, plain background for the sharpest cutout.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onPickPhoto,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 46.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (hasSource) "Change Photo" else "Choose Single-Portrait Photo",
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+
+        if (errorMessage != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CropStageSection(
+    sourceBitmap: Bitmap,
+    creatorState: MascotCreatorUiState,
+    canvasMaxSize: Dp,
+    onCropChanged: (Float, Float, Float) -> Unit,
+    onInteractionActive: (Boolean) -> Unit,
+    onGeneratePreview: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "1. Frame Subject",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+        )
+        Text(
+            text = "Drag or pinch inside the circle to center the face or pet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            SquareCropPreview(
+                bitmap = sourceBitmap,
+                centerXNorm = creatorState.cropCenterX,
+                centerYNorm = creatorState.cropCenterY,
+                zoom = creatorState.cropZoom,
+                onCropChanged = onCropChanged,
+                onInteractionActive = onInteractionActive,
+                modifier = Modifier.size(canvasMaxSize)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Zoom",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.width(44.dp)
+            )
+            Slider(
+                value = creatorState.cropZoom,
+                onValueChange = {
+                    onCropChanged(creatorState.cropCenterX, creatorState.cropCenterY, it)
+                },
+                valueRange = 1f..3.0f,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Button(
+            onClick = onGeneratePreview,
+            enabled = !creatorState.isProcessing,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            if (creatorState.isProcessing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(creatorState.statusMessage ?: "Processing...")
+            } else {
+                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (creatorState.style == MascotCartoonStyle.STICKER_ORIGINAL) {
+                        "Remove Background"
+                    } else {
+                        "Cartoonize & Cut Out"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CutoutAndBrushStageSection(
+    creatorState: MascotCreatorUiState,
+    canvasMaxSize: Dp,
+    onReturnToCrop: () -> Unit,
+    onBrushModeChanged: (MascotBrushMode) -> Unit,
+    onBrushRadiusChanged: (Float) -> Unit,
+    onToggleCheckerboard: () -> Unit,
+    onUndoStroke: () -> Unit,
+    onReRun: () -> Unit,
+    onStrokeStart: () -> Unit,
+    onStrokeSegment: (Float, Float, Float, Float) -> Unit,
+    onStrokeEnd: () -> Unit,
+    onInteractionActive: (Boolean) -> Unit
+) {
+    val processed = creatorState.processedResult ?: return
+    val displayBitmap = creatorState.liveBrushPreviewBitmap ?: processed.fullBitmap
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "2. Clean Cutout",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = onToggleCheckerboard,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Icon(Icons.Rounded.Contrast, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (creatorState.darkCheckerboard) "Light Grid" else "Dark Grid",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                OutlinedButton(
+                    onClick = onReturnToCrop,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("Re-crop", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            TransparentResultCanvas(
+                bitmap = displayBitmap,
+                brushMode = creatorState.brushMode,
+                brushRadiusNorm = creatorState.brushRadiusNorm,
+                darkCheckerboard = creatorState.darkCheckerboard,
+                isProcessing = creatorState.isProcessing,
+                statusMessage = creatorState.statusMessage,
+                onStrokeStart = onStrokeStart,
+                onStrokeSegment = onStrokeSegment,
+                onStrokeEnd = onStrokeEnd,
+                onInteractionActive = onInteractionActive,
+                modifier = Modifier.size(canvasMaxSize)
+            )
+        }
+
+        if (processed.lowConfidenceWarning) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Busy background detected. Tap Erase BG and drag around leftover edges, or try a photo with a plain background.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        // Primary touch-up toolbar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = creatorState.brushMode == MascotBrushMode.NONE,
+                onClick = { onBrushModeChanged(MascotBrushMode.NONE) },
+                leadingIcon = { Icon(Icons.Rounded.Visibility, null, Modifier.size(15.dp)) },
+                label = { Text("Preview") },
+                modifier = Modifier.heightIn(min = 44.dp)
+            )
+            FilterChip(
+                selected = creatorState.brushMode == MascotBrushMode.ERASE,
+                onClick = { onBrushModeChanged(MascotBrushMode.ERASE) },
+                leadingIcon = { Icon(Icons.Rounded.Brush, null, Modifier.size(15.dp)) },
+                label = { Text("Erase BG") },
+                modifier = Modifier.heightIn(min = 44.dp)
+            )
+            FilterChip(
+                selected = creatorState.brushMode == MascotBrushMode.RESTORE,
+                onClick = { onBrushModeChanged(MascotBrushMode.RESTORE) },
+                leadingIcon = { Icon(Icons.Rounded.Brush, null, Modifier.size(15.dp)) },
+                label = { Text("Restore") },
+                modifier = Modifier.heightIn(min = 44.dp)
+            )
+            OutlinedButton(
+                onClick = onUndoStroke,
+                enabled = creatorState.canUndoMask,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 44.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Undo", style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(
+                onClick = onReRun,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 44.dp)
+            ) {
+                Icon(Icons.Rounded.Refresh, null, Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Reset", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        // Adjustable Brush Size Slider + S / M / L Presets whenever Erase or Restore is active
+        if (creatorState.brushMode != MascotBrushMode.NONE) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Brush Size",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            val dotSizeDp = (8f + ((creatorState.brushRadiusNorm - 0.02f) / 0.11f) * 18f).dp
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(dotSizeDp)
+                                        .background(
+                                            color = if (creatorState.brushMode == MascotBrushMode.ERASE) {
+                                                MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
+                                            } else {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                                            },
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            BrushSizePresetChip("S", 0.028f, creatorState.brushRadiusNorm, onBrushRadiusChanged)
+                            BrushSizePresetChip("M", 0.055f, creatorState.brushRadiusNorm, onBrushRadiusChanged)
+                            BrushSizePresetChip("L", 0.105f, creatorState.brushRadiusNorm, onBrushRadiusChanged)
+                        }
+                    }
+
+                    Slider(
+                        value = creatorState.brushRadiusNorm,
+                        onValueChange = onBrushRadiusChanged,
+                        valueRange = 0.02f..0.13f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = if (creatorState.brushMode == MascotBrushMode.ERASE) {
+                            "Drag over leftover background spots to erase them cleanly."
+                        } else {
+                            "Drag over edges you want to bring back."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrushSizePresetChip(
+    label: String,
+    presetRadius: Float,
+    currentRadius: Float,
+    onSelect: (Float) -> Unit
+) {
+    val selected = kotlin.math.abs(currentRadius - presetRadius) < 0.012f
+    FilterChip(
+        selected = selected,
+        onClick = { onSelect(presetRadius) },
+        label = { Text(label, fontWeight = FontWeight.SemiBold) },
+        modifier = Modifier.heightIn(min = 40.dp)
+    )
+}
+
+@Composable
+private fun CreatorPersonalizationSection(
+    selectedStyle: MascotCartoonStyle,
+    stickerOutlineEnabled: Boolean,
+    isProcessing: Boolean,
+    selectedRelationship: MascotRelationship,
+    nameText: String,
+    selectedTone: MascotTone,
+    customMessages: List<String>,
+    onSelectStyle: (MascotCartoonStyle) -> Unit,
+    onStickerOutlineChanged: (Boolean) -> Unit,
+    onRelationshipSelected: (MascotRelationship) -> Unit,
+    onNameChanged: (String) -> Unit,
+    onToneSelected: (MascotTone) -> Unit,
+    onCustomMessagesChanged: (List<String>) -> Unit,
+    onSave: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StyleSelectorRow(
+            selectedStyle = selectedStyle,
+            onSelectStyle = onSelectStyle
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Sticker Border",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    text = "Clean white outline around the cutout",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = stickerOutlineEnabled,
+                onCheckedChange = onStickerOutlineChanged
+            )
+        }
+
+        Text(
+            text = "3. Buddy Details",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+        )
+
+        val relationships = remember {
+            listOf(
+                MascotRelationship.MOM,
+                MascotRelationship.DAD,
+                MascotRelationship.SIBLING,
+                MascotRelationship.PET,
+                MascotRelationship.FRIEND,
+                MascotRelationship.BOSS,
+                MascotRelationship.TRAINER,
+                MascotRelationship.SELF,
+                MascotRelationship.OTHER
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            relationships.forEach { rel ->
+                FilterChip(
+                    selected = selectedRelationship == rel,
+                    onClick = { onRelationshipSelected(rel) },
+                    label = { Text(rel.label) },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = nameText,
+            onValueChange = onNameChanged,
+            label = { Text("Buddy Name (e.g. Mom, Bruno, Coach)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MascotTone.entries.forEach { tone ->
+                FilterChip(
+                    selected = selectedTone == tone,
+                    onClick = { onToneSelected(tone) },
+                    label = { Text(tone.label) },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                )
+            }
+        }
+
+        MascotBubbleMessageEditor(
+            mascotName = nameText,
+            relationship = selectedRelationship,
+            tone = selectedTone,
+            customMessages = customMessages,
+            onCustomMessagesChanged = onCustomMessagesChanged
+        )
+
+        Button(
+            onClick = onSave,
+            enabled = !isProcessing,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Set as Active Buddy", fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -573,7 +1013,7 @@ private fun OnnxModelsBanner(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "One-time download for U2-NetP background removal & White-Box Cartoonizer. Costs \$0 and runs 100% offline.",
+                text = "One-time download for on-device background removal and cartoon style.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             )
@@ -599,17 +1039,25 @@ private fun OnnxModelsBanner(
                         color = MaterialTheme.colorScheme.error
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(onClick = onDownloadClick, shape = RoundedCornerShape(12.dp)) {
+                    Button(
+                        onClick = onDownloadClick,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
                         Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Retry Download")
                     }
                 }
                 else -> {
-                    Button(onClick = onDownloadClick, shape = RoundedCornerShape(12.dp)) {
+                    Button(
+                        onClick = onDownloadClick,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
                         Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Download Offline ONNX Models")
+                        Text("Download Offline Models")
                     }
                 }
             }
@@ -637,7 +1085,8 @@ private fun StyleSelectorRow(
                 FilterChip(
                     selected = selectedStyle == style,
                     onClick = { onSelectStyle(style) },
-                    label = { Text(style.label) }
+                    label = { Text(style.label) },
+                    modifier = Modifier.heightIn(min = 44.dp)
                 )
             }
         }
@@ -672,7 +1121,6 @@ private fun SquareCropPreview(
             .clip(RoundedCornerShape(20.dp))
             .background(Color(0xFF121417))
             .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-            // Keyed only on bitmap so gesture tracking never restarts mid-drag when center/zoom update
             .pointerInput(bitmap) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -746,15 +1194,23 @@ private fun SquareCropPreview(
 private fun TransparentResultCanvas(
     bitmap: Bitmap,
     brushMode: MascotBrushMode,
+    brushRadiusNorm: Float,
+    darkCheckerboard: Boolean,
     isProcessing: Boolean,
     statusMessage: String?,
-    onStroke: (normX: Float, normY: Float) -> Unit,
+    onStrokeStart: () -> Unit,
+    onStrokeSegment: (fromX: Float, fromY: Float, toX: Float, toY: Float) -> Unit,
+    onStrokeEnd: () -> Unit,
     onInteractionActive: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val imgBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-    val latestOnStroke by rememberUpdatedState(onStroke)
+    val latestOnStart by rememberUpdatedState(onStrokeStart)
+    val latestOnSegment by rememberUpdatedState(onStrokeSegment)
+    val latestOnEnd by rememberUpdatedState(onStrokeEnd)
     val latestOnInteraction by rememberUpdatedState(onInteractionActive)
+
+    var activeBrushNorm by remember { mutableStateOf<Offset?>(null) }
 
     Box(
         modifier = modifier
@@ -768,23 +1224,30 @@ private fun TransparentResultCanvas(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
                             latestOnInteraction(true)
-                            try {
-                                val nx0 = (down.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                val ny0 = (down.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                latestOnStroke(nx0, ny0)
+                            latestOnStart()
+                            var prevNx = (down.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            var prevNy = (down.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            activeBrushNorm = Offset(prevNx, prevNy)
+                            latestOnSegment(prevNx, prevNy, prevNx, prevNy)
 
+                            try {
                                 do {
                                     val event = awaitPointerEvent()
                                     event.changes.forEach { change ->
                                         if (change.pressed && change.positionChanged()) {
                                             val nx = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                                             val ny = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                            latestOnStroke(nx, ny)
+                                            activeBrushNorm = Offset(nx, ny)
+                                            latestOnSegment(prevNx, prevNy, nx, ny)
+                                            prevNx = nx
+                                            prevNy = ny
                                             change.consume()
                                         }
                                     }
                                 } while (event.changes.any { it.pressed })
                             } finally {
+                                activeBrushNorm = null
+                                latestOnEnd()
                                 latestOnInteraction(false)
                             }
                         }
@@ -796,11 +1259,11 @@ private fun TransparentResultCanvas(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val cell = 18.dp.toPx()
+            val cell = 16.dp.toPx()
             val cols = (size.width / cell).toInt() + 1
             val rows = (size.height / cell).toInt() + 1
-            val light = Color(0xFFE5E7EB)
-            val dark = Color(0xFFD1D5DB)
+            val light = if (darkCheckerboard) Color(0xFF1F242D) else Color(0xFFE5E7EB)
+            val dark = if (darkCheckerboard) Color(0xFF2B313D) else Color(0xFFD1D5DB)
             for (r in 0..rows) {
                 for (c in 0..cols) {
                     drawRect(
@@ -818,6 +1281,37 @@ private fun TransparentResultCanvas(
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize()
         )
+
+        // Live brush ring overlay at the active touch position
+        val pointerNorm = activeBrushNorm
+        if (pointerNorm != null && brushMode != MascotBrushMode.NONE) {
+            val ringColor = if (brushMode == MascotBrushMode.ERASE) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val centerPx = Offset(pointerNorm.x * size.width, pointerNorm.y * size.height)
+                val radiusPx = brushRadiusNorm * size.minDimension
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.22f),
+                    radius = radiusPx,
+                    center = centerPx
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.90f),
+                    radius = radiusPx + 1.5.dp.toPx(),
+                    center = centerPx,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+                drawCircle(
+                    color = ringColor,
+                    radius = radiusPx,
+                    center = centerPx,
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            }
+        }
 
         if (isProcessing) {
             Box(

@@ -1484,7 +1484,7 @@ open class YoucanGlanceWidget(
             Spacer(modifier = GlanceModifier.height(3.dp))
 
             Text(
-                text = "— ${data.quote.author}",
+                text = "- ${data.quote.author}",
                 style = TextStyle(
                     color = ColorProvider(data.primary),
                     fontSize = if (isCompact) 9.sp else 10.sp,

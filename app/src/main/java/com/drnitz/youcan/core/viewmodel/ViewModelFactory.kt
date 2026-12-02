@@ -23,23 +23,23 @@ import com.drnitz.youcan.ui.timer.TimerViewModel
 import com.drnitz.youcan.ui.usage.UsageViewModel
 
 class YoucanViewModelFactory(
-    private val context: Context
+    context: Context
 ) : ViewModelProvider.Factory {
 
     private val app = context.applicationContext as YoucanApplication
     private val sessionRepo by lazy { SessionRepository(app.database.sessionDao()) }
-    private val streakRepo by lazy { StreakRepository(app.database.sessionDao(), app.database.streakFreezeDao()) }
-    private val countdownRepo by lazy { CountdownRepository(app.database.countdownDao()) }
-    private val reminderRepo by lazy { ReminderRepository(context, app.database.reminderDao()) }
-    private val planRepo by lazy { PlanRepository(context, app.database.dailyPlanDao()) }
+    private val streakRepo by lazy { StreakRepository(app.database.sessionDao(), app.database.streakFreezeDao(), app) }
+    private val countdownRepo by lazy { CountdownRepository(app, app.database.countdownDao(), app.database.sessionDao()) }
+    private val reminderRepo by lazy { ReminderRepository(app, app.database.reminderDao(), app.database.dailyPlanDao()) }
+    private val planRepo by lazy { PlanRepository(app, app.database.dailyPlanDao(), app.database.reminderDao()) }
     private val quoteRepo by lazy { QuoteRepository(app.database.favoriteQuoteDao(), app.database.userMantraDao()) }
-    private val usageRepo by lazy { UsageRepository(context, app.database.distractingAppDao(), sessionRepo) }
+    private val usageRepo by lazy { UsageRepository(app, app.database.distractingAppDao(), sessionRepo) }
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return when {
             modelClass.isAssignableFrom(TimerViewModel::class.java) -> {
-                TimerViewModel(app.preferences, planRepo, countdownRepo) as T
+                TimerViewModel(app.preferences) as T
             }
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> {
                 HomeViewModel(countdownRepo, planRepo, quoteRepo, streakRepo, sessionRepo, app.preferences, reminderRepo) as T
@@ -54,7 +54,7 @@ class YoucanViewModelFactory(
                 TasksViewModel(planRepo, reminderRepo) as T
             }
             modelClass.isAssignableFrom(UsageViewModel::class.java) -> {
-                UsageViewModel(context, usageRepo) as T
+                UsageViewModel(app, usageRepo) as T
             }
             modelClass.isAssignableFrom(AnalyticsViewModel::class.java) -> {
                 AnalyticsViewModel(sessionRepo, streakRepo, app.preferences) as T

@@ -99,8 +99,9 @@ class ScheduleRedesignTest {
     @Test
     fun serializeAndParseSubtasksPreserveDurationAndMovedDateAcrossPastAndFutureDates() {
         val movedDate = LocalDate.of(2027, 1, 15)
+        val originDate = LocalDate.of(2026, 12, 1)
         val subs = listOf(
-            SubTask(id = "s1", title = "Reading", isCompleted = false, durationMinutes = 30, movedToDateEpochDay = movedDate.toEpochDay()),
+            SubTask(id = "s1", title = "Reading", isCompleted = false, durationMinutes = 30, movedToDateEpochDay = movedDate.toEpochDay(), movedFromDateEpochDay = originDate.toEpochDay()),
             SubTask(id = "s2", title = "Notes", isCompleted = true, durationMinutes = 15, movedToDateEpochDay = null)
         )
         val json = PlanRepository.serializeSubtasks(subs)
@@ -108,6 +109,7 @@ class ScheduleRedesignTest {
         assertEquals(2, parsed.size)
         assertEquals(30, parsed[0].durationMinutes)
         assertEquals(movedDate.toEpochDay(), parsed[0].movedToDateEpochDay)
+        assertEquals(originDate.toEpochDay(), parsed[0].movedFromDateEpochDay)
         assertTrue(parsed[0].isResolved)
         assertEquals(15, parsed[1].durationMinutes)
         assertNull(parsed[1].movedToDateEpochDay)

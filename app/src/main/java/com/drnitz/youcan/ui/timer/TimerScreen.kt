@@ -85,19 +85,16 @@ import com.drnitz.youcan.domain.model.TimerStatus
 import com.drnitz.youcan.service.overlay.FloatingOverlayService
 import com.drnitz.youcan.service.timer.FocusTimerService
 import com.drnitz.youcan.service.timer.TimerStateManager
-import com.drnitz.youcan.ui.navigation.LucideIcons
+import com.drnitz.youcan.ui.navigation.AppIcons
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 /**
- * Astryx by Meta-inspired Focus Screen.
- *
- * Streamlined, distraction-free Pomodoro sanctuary:
- * - Minimalist 3-pill top toolbar (Subject, Note, Options) replacing clutter
- * - Calm, cohesive dark obsidian theme without jarring neon colors
+ * Focus Screen:
+ * - Minimalist focus toolbar (Subject, Note, Display Options)
  * - Tactile quick-duration pills (15m, 25m, 45m, 60m)
- * - Hero Astryx Start pill when idle; balanced 3-button dock when running
- * - Fully responsive across compact phones (Realme C2), foldables, and landscape tablets.
+ * - Hero Start pill when idle; balanced 3-button dock when running
+ * - Responsive across compact phones, foldables, and landscape tablets
  */
 @Composable
 fun TimerScreen(
@@ -317,7 +314,7 @@ fun TimerScreen(
                     )
                 ) {
                     // Top Toolbar
-                    AstryxFocusToolbar(
+                    FocusToolbar(
                         subject = snapshot.subject,
                         note = snapshot.note,
                         onOpenSubject = { showSubjectDialog = true },
@@ -327,7 +324,7 @@ fun TimerScreen(
 
                     // Quick duration pills when IDLE
                     if (snapshot.status == TimerStatus.IDLE || snapshot.status == TimerStatus.COMPLETED) {
-                        AstryxDurationPills(
+                        QuickDurationPills(
                             totalSeconds = snapshot.totalSeconds,
                             onSelectMinutes = { mins ->
                                 haptic.lightClick()
@@ -388,13 +385,13 @@ fun TimerScreen(
             ) {
 
 
-                // 1. Top Minimalist Astryx Toolbar (3 compact pills)
+                // 1. Top Minimalist Toolbar (3 compact pills)
                 AnimatedVisibility(
                     visible = showDetails,
                     enter = fadeIn(tween(200)),
                     exit = fadeOut(tween(150))
                 ) {
-                    AstryxFocusToolbar(
+                    FocusToolbar(
                         subject = snapshot.subject,
                         note = snapshot.note,
                         onOpenSubject = { showSubjectDialog = true },
@@ -425,7 +422,7 @@ fun TimerScreen(
 
                 // 3. Quick Duration Pills (when IDLE)
                 if (snapshot.status == TimerStatus.IDLE || snapshot.status == TimerStatus.COMPLETED) {
-                    AstryxDurationPills(
+                    QuickDurationPills(
                         totalSeconds = snapshot.totalSeconds,
                         onSelectMinutes = { mins ->
                             haptic.lightClick()
@@ -477,7 +474,7 @@ fun TimerScreen(
 
         // Subject Picker Dialog
         if (showSubjectDialog) {
-            AstryxSubjectDialog(
+            SubjectPickerDialog(
                 currentSubject = snapshot.subject,
                 onSubjectSelected = {
                     viewModel?.setSubject(it) ?: TimerStateManager.setSubject(it)
@@ -498,9 +495,9 @@ fun TimerScreen(
             )
         }
 
-        // Astryx Focus Options Dialog (Unified display & PiP options)
+        // Focus Options Dialog (Unified display & PiP options)
         if (showOptionsDialog) {
-            AstryxFocusOptionsDialog(
+            FocusOptionsDialog(
                 currentStyle = userPreferences.clockStyle,
                 isFloatingActive = isFloatingActive,
                 onToggleFloating = toggleFloatingTimer,
@@ -529,7 +526,7 @@ fun TimerScreen(
  * Top Minimalist Toolbar: Subject Pill, Note Pill, and Focus Options.
  */
 @Composable
-private fun AstryxFocusToolbar(
+private fun FocusToolbar(
     subject: String,
     note: String,
     onOpenSubject: () -> Unit,
@@ -561,7 +558,7 @@ private fun AstryxFocusToolbar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = LucideIcons.House,
+                    imageVector = AppIcons.House,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(15.dp)
@@ -576,7 +573,7 @@ private fun AstryxFocusToolbar(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = LucideIcons.ChevronRight,
+                    imageVector = AppIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier.size(13.dp)
@@ -651,10 +648,10 @@ private fun AstryxFocusToolbar(
 }
 
 /**
- * Astryx Quick Duration Pills (15m, 25m, 45m, 60m).
+ * Quick Duration Pills (15m, 25m, 45m, 60m).
  */
 @Composable
-private fun AstryxDurationPills(
+private fun QuickDurationPills(
     totalSeconds: Int,
     onSelectMinutes: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -745,7 +742,7 @@ private fun TimerQuoteBannerCompact(
  * Unified Focus Options Dialog: Clock Style, Floating PiP, and Pin Widget.
  */
 @Composable
-private fun AstryxFocusOptionsDialog(
+private fun FocusOptionsDialog(
     currentStyle: ClockStyle,
     isFloatingActive: Boolean,
     onToggleFloating: () -> Unit,

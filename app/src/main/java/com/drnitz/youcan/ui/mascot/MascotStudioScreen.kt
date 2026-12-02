@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -41,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,7 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drnitz.youcan.core.ai.MascotModelsDownloadState
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
+import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.data.preferences.UserPreferences
 import com.drnitz.youcan.domain.model.MascotContext
@@ -75,37 +79,99 @@ fun MascotStudioScreen(
     var showCreatorSheet by remember { mutableStateOf(false) }
     var editingMascot by remember { mutableStateOf<MascotItem?>(null) }
 
+    val bottomClearance = rememberBottomOverlayClearance()
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomClearance),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Active Mascot Showcase
         item {
-            PinSoftCard(
+            YoucanCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "ACTIVE ACCOUNTABILITY BUDDY",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        text = "YouCan Buddy",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    val showcaseTapCountState = remember(activeMascot.id) { mutableIntStateOf(0) }
+                    val showcaseTapCount = showcaseTapCountState.intValue
+                    val showcaseReaction = remember(activeMascot, showcaseTapCount) {
+                        if (showcaseTapCount > 0) {
+                            MascotDialogueProvider.tapReactionFor(
+                                mascot = activeMascot,
+                                tapCount = showcaseTapCount,
+                                subject = "topic",
+                                blockedAppName = "App"
+                            )
+                        } else {
+                            null
+                        }
+                    }
+
                     MascotSpeechCompanion(
                         mascot = activeMascot,
-                        message = MascotDialogueProvider.messageFor(
+                        message = showcaseReaction?.bubbleLine ?: MascotDialogueProvider.messageFor(
                             mascot = activeMascot,
                             context = MascotContext.BLOCKER_SHIELD,
-                            subject = "your study plan",
-                            blockedAppName = "Instagram"
+                            subject = "topic",
+                            blockedAppName = "App"
                         ),
-                        avatarSize = 92.dp
+                        avatarSize = 144.dp,
+                        maxBubbleWidth = 244.dp,
+                        tapCount = showcaseTapCount,
+                        tapReaction = showcaseReaction,
+                        onMascotClick = {
+                            haptic.lightClick()
+                            showcaseTapCountState.intValue++
+                        },
+                        onBubbleClick = {
+                            haptic.lightClick()
+                            editingMascot = activeMascot
+                        }
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Tap ${activeMascot.name} to preview or tap bubble to edit lines",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val customCount = activeMascot.resolvedCustomMessages.size
+                    OutlinedButton(
+                        onClick = {
+                            haptic.lightClick()
+                            editingMascot = activeMascot
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (customCount == 0) {
+                                "Customize Pop-Up Bubble Messages"
+                            } else {
+                                "Edit Custom Messages ($customCount)"
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Button(
                         onClick = {
@@ -163,19 +229,11 @@ fun MascotStudioScreen(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        MascotAvatar(
-                            mascot = item,
-                            size = 60.dp,
-                            animateBreathing = isSelected
-                        )
-                    }
+                    MascotAvatar(
+                        mascot = item,
+                        size = 64.dp,
+                        animateBreathing = isSelected
+                    )
 
                     Spacer(modifier = Modifier.width(12.dp))
 
@@ -233,7 +291,7 @@ fun MascotStudioScreen(
 
         // Visibility Toggle (Distraction Pop-Up Only)
         item {
-            PinSoftCard(
+            YoucanCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp)
             ) {
@@ -257,7 +315,7 @@ fun MascotStudioScreen(
 
         // ONNX Engine Management Card
         item {
-            PinSoftCard(
+            YoucanCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp)
             ) {
@@ -333,8 +391,8 @@ fun MascotStudioScreen(
         EditMascotDialog(
             mascot = target,
             onDismiss = { editingMascot = null },
-            onSave = { name, rel, tone, line ->
-                viewModel.updateMascotMetadata(target.id, name, rel, tone, line)
+            onSave = { name, rel, tone, messages ->
+                viewModel.updateMascotMetadata(target.id, name, rel, tone, messages)
                 editingMascot = null
             }
         )
@@ -365,19 +423,22 @@ private fun MascotPlacementToggle(
 private fun EditMascotDialog(
     mascot: MascotItem,
     onDismiss: () -> Unit,
-    onSave: (String, MascotRelationship, MascotTone, String) -> Unit
+    onSave: (String, MascotRelationship, MascotTone, List<String>) -> Unit
 ) {
     var name by remember(mascot.id) { mutableStateOf(mascot.name) }
     var relationship by remember(mascot.id) { mutableStateOf(mascot.relationship) }
     var tone by remember(mascot.id) { mutableStateOf(mascot.tone) }
-    var customLine by remember(mascot.id) { mutableStateOf(mascot.customLine) }
+    var customMessages by remember(mascot.id) { mutableStateOf(mascot.resolvedCustomMessages) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
         title = { Text("Edit ${mascot.name}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -420,17 +481,17 @@ private fun EditMascotDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = customLine,
-                    onValueChange = { customLine = it },
-                    label = { Text("Custom Reminder Line (optional)") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth()
+                MascotBubbleMessageEditor(
+                    mascotName = name,
+                    relationship = relationship,
+                    tone = tone,
+                    customMessages = customMessages,
+                    onCustomMessagesChanged = { customMessages = it }
                 )
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(name, relationship, tone, customLine) }) {
+            Button(onClick = { onSave(name, relationship, tone, customMessages) }) {
                 Text("Save")
             }
         },

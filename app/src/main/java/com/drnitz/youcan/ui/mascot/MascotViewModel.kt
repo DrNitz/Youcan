@@ -14,6 +14,7 @@ import com.drnitz.youcan.data.preferences.AppPreferences
 import com.drnitz.youcan.data.repository.MascotRepository
 import com.drnitz.youcan.domain.model.MascotCartoonStyle
 import com.drnitz.youcan.domain.model.MascotItem
+import com.drnitz.youcan.domain.model.MascotMaskBrush
 import com.drnitz.youcan.domain.model.MascotRelationship
 import com.drnitz.youcan.domain.model.MascotTone
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 import kotlin.math.max
@@ -36,6 +39,7 @@ data class MascotCreatorUiState(
     val croppedSquare512: Bitmap? = null,
     val stylized512: Bitmap? = null,
     val processedResult: MascotProcessedResult? = null,
+    val liveBrushPreviewBitmap: Bitmap? = null,
     val cropCenterX: Float = 0.5f,
     val cropCenterY: Float = 0.45f,
     val cropZoom: Float = 1.0f,
@@ -44,7 +48,10 @@ data class MascotCreatorUiState(
     val isProcessing: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
-    val brushMode: MascotBrushMode = MascotBrushMode.NONE
+    val brushMode: MascotBrushMode = MascotBrushMode.NONE,
+    val brushRadiusNorm: Float = 0.055f,
+    val canUndoMask: Boolean = false,
+    val darkCheckerboard: Boolean = false
 )
 
 enum class MascotBrushMode { NONE, ERASE, RESTORE }
@@ -77,8 +84,10 @@ class MascotViewModel(
     private val _creatorState = MutableStateFlow(MascotCreatorUiState())
     val creatorState: StateFlow<MascotCreatorUiState> = _creatorState.asStateFlow()
 
-    // Cached editable alpha mask (512x512) for fast brush touch-ups without re-running ONNX
+    // Cached editable alpha mask (512x512) and bounded undo history for crisp touch-ups
     private var workingAlphaMask: FloatArray? = null
+    private val maskUndoHistory = ArrayDeque<FloatArray>()
+    private val brushMutex = Mutex()
 
     init {
         viewModelScope.launch {
@@ -111,10 +120,10 @@ class MascotViewModel(
         name: String,
         relationship: MascotRelationship,
         tone: MascotTone,
-        customLine: String
+        customMessages: List<String>
     ) {
         viewModelScope.launch {
-            mascotRepository.updateMascotMetadata(id, name, relationship, tone, customLine)
+            mascotRepository.updateMascotMetadata(id, name, relationship, tone, customMessages)
         }
     }
 
@@ -180,11 +189,15 @@ class MascotViewModel(
         val current = _creatorState.value
         _creatorState.update { it.copy(stickerOutlineEnabled = enabled) }
         val stylized = current.stylized512 ?: return
-        val mask = workingAlphaMask ?: return
         viewModelScope.launch {
-            _creatorState.update { it.copy(isProcessing = true) }
-            val result = processor.composeFinalMascot(stylized, mask, enabled)
-            _creatorState.update { it.copy(processedResult = result, isProcessing = false) }
+            brushMutex.withLock {
+                val mask = workingAlphaMask ?: return@withLock
+                _creatorState.update { it.copy(isProcessing = true) }
+                val result = processor.composeFinalMascot(stylized, mask, enabled, preservePlacement = true)
+                _creatorState.update {
+                    it.copy(processedResult = result, liveBrushPreviewBitmap = null, isProcessing = false)
+                }
+            }
         }
     }
 
@@ -192,14 +205,25 @@ class MascotViewModel(
         _creatorState.update { it.copy(brushMode = mode) }
     }
 
+    fun setBrushRadius(radiusNorm: Float) {
+        _creatorState.update { it.copy(brushRadiusNorm = radiusNorm.coerceIn(0.02f, 0.13f)) }
+    }
+
+    fun toggleCheckerboardBackdrop() {
+        _creatorState.update { it.copy(darkCheckerboard = !it.darkCheckerboard) }
+    }
+
     fun returnToCrop() {
         workingAlphaMask = null
+        maskUndoHistory.clear()
         _creatorState.update {
             it.copy(
                 croppedSquare512 = null,
                 stylized512 = null,
                 processedResult = null,
+                liveBrushPreviewBitmap = null,
                 brushMode = MascotBrushMode.NONE,
+                canUndoMask = false,
                 errorMessage = null
             )
         }
@@ -207,7 +231,7 @@ class MascotViewModel(
 
     /**
      * Generates the 512×512 canonical crop, removes background via ONNX U2-NetP,
-     * and applies the selected cartoon style.
+     * normalizes subject placement once, and applies the selected cartoon style.
      */
     fun generatePreview() {
         val state = _creatorState.value
@@ -246,20 +270,29 @@ class MascotViewModel(
                 }
 
                 _creatorState.update { it.copy(statusMessage = "Removing background with ONNX...") }
-                val alphaMask = processor.extractForegroundAlphaMask(square)
-                workingAlphaMask = alphaMask
+                val rawAlphaMask = processor.extractForegroundAlphaMask(square)
+                val (normSquare, normMask) = processor.normalizeSubjectToCanonical(square, rawAlphaMask)
+                workingAlphaMask = normMask
+                maskUndoHistory.clear()
 
                 _creatorState.update { it.copy(statusMessage = "Applying ${state.style.label} style...") }
-                val stylized = processor.stylizeCartoon(square, state.style)
+                val stylized = processor.stylizeCartoon(normSquare, state.style)
 
                 _creatorState.update { it.copy(statusMessage = "Finalizing transparent PNG...") }
-                val composed = processor.composeFinalMascot(stylized, alphaMask, state.stickerOutlineEnabled)
+                val composed = processor.composeFinalMascot(
+                    stylized,
+                    normMask,
+                    state.stickerOutlineEnabled,
+                    preservePlacement = true
+                )
 
                 _creatorState.update {
                     it.copy(
-                        croppedSquare512 = square,
+                        croppedSquare512 = normSquare,
                         stylized512 = stylized,
                         processedResult = composed,
+                        liveBrushPreviewBitmap = null,
+                        canUndoMask = false,
                         isProcessing = false,
                         statusMessage = null,
                         errorMessage = null
@@ -279,47 +312,50 @@ class MascotViewModel(
 
     private fun restyleCurrentCrop(style: MascotCartoonStyle) {
         val square = _creatorState.value.croppedSquare512 ?: return
-        val mask = workingAlphaMask ?: return
         val outline = _creatorState.value.stickerOutlineEnabled
 
         viewModelScope.launch {
             try {
-                _creatorState.update {
-                    it.copy(isProcessing = true, errorMessage = null, statusMessage = "Applying ${style.label}...")
-                }
-                if (style == MascotCartoonStyle.ANIME_PORTRAIT && !modelManager.isAnimeReady()) {
-                    _creatorState.update { it.copy(statusMessage = "Downloading Anime Portrait ONNX model...") }
-                    val ok = modelManager.ensureAnimeModelReady()
-                    if (!ok) {
+                brushMutex.withLock {
+                    val mask = workingAlphaMask ?: return@withLock
+                    _creatorState.update {
+                        it.copy(isProcessing = true, errorMessage = null, statusMessage = "Applying ${style.label}...")
+                    }
+                    if (style == MascotCartoonStyle.ANIME_PORTRAIT && !modelManager.isAnimeReady()) {
+                        _creatorState.update { it.copy(statusMessage = "Downloading Anime Portrait ONNX model...") }
+                        val ok = modelManager.ensureAnimeModelReady()
+                        if (!ok) {
+                            _creatorState.update {
+                                it.copy(
+                                    isProcessing = false,
+                                    statusMessage = null,
+                                    errorMessage = "Unable to download Anime Portrait model."
+                                )
+                            }
+                            return@withLock
+                        }
+                    }
+                    if (style == MascotCartoonStyle.CLASSIC_CARTOON && !modelManager.isCartoonizerReady()) {
                         _creatorState.update {
                             it.copy(
                                 isProcessing = false,
                                 statusMessage = null,
-                                errorMessage = "Unable to download Anime Portrait model."
+                                errorMessage = "Download the offline ONNX AI pack first."
                             )
                         }
-                        return@launch
+                        return@withLock
                     }
-                }
-                if (style == MascotCartoonStyle.CLASSIC_CARTOON && !modelManager.isCartoonizerReady()) {
+                    val stylized = processor.stylizeCartoon(square, style)
+                    val composed = processor.composeFinalMascot(stylized, mask, outline, preservePlacement = true)
                     _creatorState.update {
                         it.copy(
+                            stylized512 = stylized,
+                            processedResult = composed,
+                            liveBrushPreviewBitmap = null,
                             isProcessing = false,
-                            statusMessage = null,
-                            errorMessage = "Download the offline ONNX AI pack first."
+                            statusMessage = null
                         )
                     }
-                    return@launch
-                }
-                val stylized = processor.stylizeCartoon(square, style)
-                val composed = processor.composeFinalMascot(stylized, mask, outline)
-                _creatorState.update {
-                    it.copy(
-                        stylized512 = stylized,
-                        processedResult = composed,
-                        isProcessing = false,
-                        statusMessage = null
-                    )
                 }
             } catch (e: Exception) {
                 _creatorState.update {
@@ -333,43 +369,79 @@ class MascotViewModel(
         }
     }
 
-    /**
-     * Applies a soft circular erase/restore touch-up directly to the 512×512 alpha mask.
-     */
-    fun applyMaskBrushStroke(normX: Float, normY: Float, radiusNorm: Float = 0.055f) {
+    fun beginMaskStroke() {
         val mode = _creatorState.value.brushMode
         if (mode == MascotBrushMode.NONE) return
-        val mask = workingAlphaMask ?: return
-        val stylized = _creatorState.value.stylized512 ?: return
-        val outline = _creatorState.value.stickerOutlineEnabled
+        viewModelScope.launch {
+            brushMutex.withLock {
+                val mask = workingAlphaMask ?: return@withLock
+                if (maskUndoHistory.size >= 12) {
+                    maskUndoHistory.removeFirst()
+                }
+                maskUndoHistory.addLast(mask.copyOf())
+                _creatorState.update { it.copy(canUndoMask = true) }
+            }
+        }
+    }
+
+    fun applyMaskBrushSegment(fromNormX: Float, fromNormY: Float, toNormX: Float, toNormY: Float) {
+        val state = _creatorState.value
+        val mode = state.brushMode
+        if (mode == MascotBrushMode.NONE) return
+        val stylized = state.stylized512 ?: return
+        val radius = state.brushRadiusNorm
 
         viewModelScope.launch {
-            val n = OnnxMascotProcessor.CANONICAL_SIZE
-            val cx = (normX.coerceIn(0f, 1f) * n)
-            val cy = (normY.coerceIn(0f, 1f) * n)
-            val r = (radiusNorm * n).coerceAtLeast(6f)
-            val targetVal = if (mode == MascotBrushMode.ERASE) 0f else 1f
+            brushMutex.withLock {
+                val mask = workingAlphaMask ?: return@withLock
+                withContext(Dispatchers.Default) {
+                    MascotMaskBrush.applySegment(
+                        mask = mask,
+                        size = OnnxMascotProcessor.CANONICAL_SIZE,
+                        fromNormX = fromNormX,
+                        fromNormY = fromNormY,
+                        toNormX = toNormX,
+                        toNormY = toNormY,
+                        radiusNorm = radius,
+                        erase = (mode == MascotBrushMode.ERASE)
+                    )
+                }
+                val fastBitmap = processor.composeFastBrushPreview(stylized, mask)
+                _creatorState.update { it.copy(liveBrushPreviewBitmap = fastBitmap) }
+            }
+        }
+    }
 
-            withContext(Dispatchers.Default) {
-                val x0 = max(0, (cx - r).roundToInt())
-                val x1 = min(n - 1, (cx + r).roundToInt())
-                val y0 = max(0, (cy - r).roundToInt())
-                val y1 = min(n - 1, (cy + r).roundToInt())
-                for (y in y0..y1) {
-                    val dy = y - cy
-                    for (x in x0..x1) {
-                        val dist = hypot((x - cx).toDouble(), dy.toDouble()).toFloat()
-                        if (dist <= r) {
-                            val falloff = 1f - (dist / r)
-                            val idx = y * n + x
-                            mask[idx] = (mask[idx] + (targetVal - mask[idx]) * (falloff * 0.85f).coerceIn(0f, 1f))
-                                .coerceIn(0f, 1f)
-                        }
-                    }
+    fun commitMaskStroke() {
+        val state = _creatorState.value
+        val stylized = state.stylized512 ?: return
+        val outline = state.stickerOutlineEnabled
+        viewModelScope.launch {
+            brushMutex.withLock {
+                val mask = workingAlphaMask ?: return@withLock
+                val composed = processor.composeFinalMascot(stylized, mask, outline, preservePlacement = true)
+                _creatorState.update { it.copy(processedResult = composed, liveBrushPreviewBitmap = null) }
+            }
+        }
+    }
+
+    fun undoLastMaskStroke() {
+        val state = _creatorState.value
+        val stylized = state.stylized512 ?: return
+        val outline = state.stickerOutlineEnabled
+        viewModelScope.launch {
+            brushMutex.withLock {
+                val previous = maskUndoHistory.removeLastOrNull() ?: return@withLock
+                workingAlphaMask = previous
+                val composed = processor.composeFinalMascot(stylized, previous, outline, preservePlacement = true)
+                _creatorState.update {
+                    it.copy(
+                        processedResult = composed,
+                        liveBrushPreviewBitmap = null,
+                        canUndoMask = maskUndoHistory.isNotEmpty()
+                    )
                 }
             }
-            val composed = processor.composeFinalMascot(stylized, mask, outline)
-            _creatorState.update { it.copy(processedResult = composed) }
         }
     }
 
@@ -377,7 +449,7 @@ class MascotViewModel(
         name: String,
         relationship: MascotRelationship,
         tone: MascotTone,
-        customLine: String,
+        customMessages: List<String>,
         onSaved: (MascotItem) -> Unit
     ) {
         val state = _creatorState.value
@@ -389,7 +461,7 @@ class MascotViewModel(
                 name = name,
                 relationship = relationship,
                 tone = tone,
-                customLine = customLine,
+                customMessages = customMessages,
                 fullBitmap = result.fullBitmap,
                 thumbBitmap = result.thumbBitmap,
                 stickerOutlineEnabled = state.stickerOutlineEnabled
@@ -402,6 +474,7 @@ class MascotViewModel(
 
     fun resetCreator() {
         workingAlphaMask = null
+        maskUndoHistory.clear()
         _creatorState.value = MascotCreatorUiState()
     }
 }

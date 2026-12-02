@@ -1017,22 +1017,22 @@ object NaturalLanguageActionParser {
         return when (intent) {
             VoiceIntentType.COUNTDOWN -> when {
                 title == "Untitled" -> "What is this countdown for? Add a title before saving."
-                !hasExplicitDate -> "No date heard — add the target day or date before saving."
+                !hasExplicitDate -> "No date heard: add the target day or date before saving."
                 else -> null
             }
             VoiceIntentType.REMINDER -> when {
                 title == "Untitled" -> "What should I remind you about?"
-                !hasExplicitDate && !hasExplicitTime -> "No day/date or time heard — confirm both before saving."
-                !hasExplicitDate -> "No day or date heard — confirm the reminder date before saving."
-                !hasExplicitTime -> "No time heard — confirm the reminder time before saving."
+                !hasExplicitDate && !hasExplicitTime -> "No day/date or time heard: confirm both before saving."
+                !hasExplicitDate -> "No day or date heard: confirm the reminder date before saving."
+                !hasExplicitTime -> "No time heard: confirm the reminder time before saving."
                 else -> null
             }
             VoiceIntentType.TASK -> when {
                 title == "Untitled" -> "What task should I add?"
-                !hasExplicitDate && !hasExplicitTime -> "No day/date or time heard — confirm schedule before saving."
-                !hasExplicitDate -> "No day or date heard — confirm the task date before saving."
-                !hasExplicitTime -> "No time heard — confirm the task time before saving."
-                !isExplicitIntent -> "Low confidence — confirm the type and title before saving."
+                !hasExplicitDate && !hasExplicitTime -> "No day/date or time heard: confirm schedule before saving."
+                !hasExplicitDate -> "No day or date heard: confirm the task date before saving."
+                !hasExplicitTime -> "No time heard: confirm the task time before saving."
+                !isExplicitIntent -> "Low confidence: confirm the type and title before saving."
                 else -> null
             }
             VoiceIntentType.FOCUS_TIMER -> if (title == "Untitled") "Confirm subject or duration before starting." else null

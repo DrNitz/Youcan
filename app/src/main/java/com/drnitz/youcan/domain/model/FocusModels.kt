@@ -168,7 +168,9 @@ data class StudyReminderItem(
     val minute: Int,
     val daysOfWeek: List<Int> = emptyList(), // 1=Mon .. 7=Sun
     val oneOffDate: LocalDate? = null,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val linkedPlanId: Long? = null,
+    val isCompleted: Boolean = false
 )
 
 @Immutable
@@ -191,7 +193,8 @@ data class SubTask(
     val title: String,
     val isCompleted: Boolean = false,
     val durationMinutes: Int = 0,
-    val movedToDateEpochDay: Long? = null
+    val movedToDateEpochDay: Long? = null,
+    val movedFromDateEpochDay: Long? = null
 ) {
     val isResolved: Boolean
         get() = isCompleted || movedToDateEpochDay != null
@@ -214,7 +217,9 @@ data class TaskItem(
     val endMinuteOfDay: Int? = null,
     val categoryLabel: String = "",
     val seriesKey: String = "",
-    val movedToDateEpochDay: Long? = null
+    val movedToDateEpochDay: Long? = null,
+    val movedFromDateEpochDay: Long? = null,
+    val linkedReminderId: Long? = null
 ) {
     val resolvedSubtasksCount: Int
         get() = subtasks.count { it.isResolved }

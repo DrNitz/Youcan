@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -13,10 +18,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
 
 const val WIDE_SCREEN_BREAKPOINT_DP = 600
 const val EXPANDED_SCREEN_BREAKPOINT_DP = 840
-val MIN_TOUCH_TARGET_DP = 44.dp
+val MIN_TOUCH_TARGET_DP = 48.dp
 
 /**
  * Three-tier width breakpoint aligned with Material 3 window size classes:
@@ -41,7 +48,7 @@ fun rememberWindowWidthClass(): AppWindowWidthClass {
 }
 
 /**
- * Wraps a visually compact interactive element in at least a 44.dp x 44.dp touch target
+ * Wraps a visually compact interactive element in at least a 48.dp x 48.dp touch target
  * so tap accuracy complies with mobile accessibility without inflating the visual chrome.
  */
 @Composable
@@ -88,4 +95,23 @@ fun rememberBottomOverlayClearance(
 fun rememberFabBottomMargin(): Dp {
     val isWideScreen = rememberWindowWidthClass() != AppWindowWidthClass.COMPACT
     return if (isWideScreen) 24.dp else 84.dp
+}
+
+/**
+ * Emits the current [LocalDateTime] and refreshes at each wall-clock minute boundary so
+ * time-sensitive schedule/reminder statuses flip to Missed automatically without polling.
+ */
+@Composable
+fun rememberCurrentMinuteDateTime(): LocalDateTime {
+    var current by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = LocalDateTime.now()
+            current = now
+            val millisIntoMinute = now.second * 1000L + now.nano / 1_000_000L
+            val delayMillis = (60_000L - millisIntoMinute).coerceIn(500L, 60_500L)
+            delay(delayMillis)
+        }
+    }
+    return current
 }

@@ -11,6 +11,7 @@ import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -32,6 +34,7 @@ import com.drnitz.youcan.domain.model.TimerSnapshot
 import com.drnitz.youcan.domain.model.TimerStatus
 import com.drnitz.youcan.service.timer.TimerStateManager
 import java.io.File
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -57,14 +60,32 @@ class YoucanFocusWallpaperService : WallpaperService() {
         private val prefs = AppPreferences(applicationContext)
         private val wallpaperManager = LiveWallpaperManager(applicationContext, prefs)
         private val mainHandler = Handler(Looper.getMainLooper())
+        private val renderThread = HandlerThread("YoucanWallpaperRender").apply { start() }
+        private val renderHandler = Handler(renderThread.looper)
 
+        @Volatile
         private var currentPrefs = UserPreferences()
+        @Volatile
         private var timerSnapshot = TimerSnapshot()
+        @Volatile
         private var isVisibleEngine = false
+        @Volatile
         private var surfaceReady = false
+        @Volatile
         private var activeVideoPath: String? = null
+        @Volatile
+        private var failedVideoPath: String? = null
         private var exoPlayer: ExoPlayer? = null
         private var startTimeMs = System.currentTimeMillis()
+
+        private var cachedWidth = 0f
+        private var cachedHeight = 0f
+        private var cachedBgColor = 0
+        private var cachedPrimaryColor = 0
+        private var cachedSecondaryColor = 0
+        private var cachedBgShader: LinearGradient? = null
+        private var cachedOrb1Shader: RadialGradient? = null
+        private var cachedOrb2Shader: RadialGradient? = null
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -80,7 +101,7 @@ class YoucanFocusWallpaperService : WallpaperService() {
                 if (!isVisibleEngine || !surfaceReady || activeVideoPath != null) return
                 drawCanvasFrame()
                 val delayMs = if (isPowerSaveOrReducedMotion()) 120L else 33L
-                mainHandler.postDelayed(this, delayMs)
+                renderHandler.postDelayed(this, delayMs)
             }
         }
 
@@ -96,10 +117,15 @@ class YoucanFocusWallpaperService : WallpaperService() {
                 TimerStateManager.snapshot.collectLatest { snap ->
                     timerSnapshot = snap
                     if (isVisibleEngine && surfaceReady && activeVideoPath == null) {
-                        drawCanvasFrame()
+                        scheduleCanvasRedraw()
                     }
                 }
             }
+        }
+
+        private fun scheduleCanvasRedraw() {
+            renderHandler.removeCallbacks(drawRunnable)
+            renderHandler.post(drawRunnable)
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
@@ -114,13 +140,13 @@ class YoucanFocusWallpaperService : WallpaperService() {
             if (activeVideoPath != null) {
                 exoPlayer?.setVideoSurface(holder.surface)
             } else if (isVisibleEngine) {
-                drawCanvasFrame()
+                scheduleCanvasRedraw()
             }
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             surfaceReady = false
-            mainHandler.removeCallbacks(drawRunnable)
+            renderHandler.removeCallbacks(drawRunnable)
             exoPlayer?.clearVideoSurface()
             super.onSurfaceDestroyed(holder)
         }
@@ -134,16 +160,17 @@ class YoucanFocusWallpaperService : WallpaperService() {
                         exoPlayer?.play()
                     }
                 } else {
-                    mainHandler.removeCallbacks(drawRunnable)
-                    mainHandler.post(drawRunnable)
+                    scheduleCanvasRedraw()
                 }
             } else {
-                mainHandler.removeCallbacks(drawRunnable)
+                renderHandler.removeCallbacks(drawRunnable)
                 exoPlayer?.pause()
             }
         }
 
         override fun onDestroy() {
+            renderHandler.removeCallbacksAndMessages(null)
+            renderThread.quitSafely()
             mainHandler.removeCallbacksAndMessages(null)
             releasePlayer()
             serviceScope.cancel()
@@ -156,20 +183,23 @@ class YoucanFocusWallpaperService : WallpaperService() {
                 liveWallpaperId = currentPrefs.liveWallpaperId,
                 customVideoUri = currentPrefs.customVideoUri
             )
+            if (resolved != failedVideoPath) {
+                failedVideoPath = null
+            }
+            val effective = if (resolved == failedVideoPath) null else resolved
 
-            if (resolved == activeVideoPath && (resolved == null || exoPlayer != null)) {
+            if (effective == activeVideoPath && (effective == null || exoPlayer != null)) {
                 return
             }
 
-            activeVideoPath = resolved
-            if (resolved != null) {
-                mainHandler.removeCallbacks(drawRunnable)
-                startVideoPlayer(resolved)
+            activeVideoPath = effective
+            if (effective != null) {
+                renderHandler.removeCallbacks(drawRunnable)
+                startVideoPlayer(effective)
             } else {
                 releasePlayer()
                 if (isVisibleEngine && surfaceReady) {
-                    mainHandler.removeCallbacks(drawRunnable)
-                    mainHandler.post(drawRunnable)
+                    scheduleCanvasRedraw()
                 }
             }
         }
@@ -187,6 +217,16 @@ class YoucanFocusWallpaperService : WallpaperService() {
                         .build(),
                     false
                 )
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        failedVideoPath = activeVideoPath
+                        activeVideoPath = null
+                        releasePlayer()
+                        if (isVisibleEngine && surfaceReady) {
+                            scheduleCanvasRedraw()
+                        }
+                    }
+                })
             }.also { exoPlayer = it }
 
             player.setMediaItem(MediaItem.fromUri(uri))
@@ -250,38 +290,61 @@ class YoucanFocusWallpaperService : WallpaperService() {
             val primaryColor = themePrimary.toArgb()
             val secondaryColor = themeSecondary.toArgb()
 
-            // Base atmospheric gradient
-            paint.shader = LinearGradient(
-                0f, 0f, w * 0.4f, h,
-                intArrayOf(bgDeep, Color.rgb(10, 14, 24), Color.rgb(6, 8, 16)),
-                null,
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, paint)
-
-            if (currentPrefs.backgroundType != BackgroundType.AMOLED) {
-                // Drifting aurora/glow orbs synced with theme colors
-                val cx1 = w * (0.32f + 0.18f * cos(t))
-                val cy1 = h * (0.28f + 0.12f * sin(t * 0.8f))
+            // Rebuild shaders only when canvas dimensions or theme colors change
+            if (w != cachedWidth || h != cachedHeight ||
+                bgDeep != cachedBgColor || primaryColor != cachedPrimaryColor ||
+                secondaryColor != cachedSecondaryColor
+            ) {
+                cachedWidth = w
+                cachedHeight = h
+                cachedBgColor = bgDeep
+                cachedPrimaryColor = primaryColor
+                cachedSecondaryColor = secondaryColor
+                cachedBgShader = LinearGradient(
+                    0f, 0f, w * 0.4f, h,
+                    intArrayOf(bgDeep, Color.rgb(10, 14, 24), Color.rgb(6, 8, 16)),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
                 val r1 = w.coerceAtLeast(h) * 0.55f
-                paint.shader = RadialGradient(
-                    cx1, cy1, r1,
+                cachedOrb1Shader = RadialGradient(
+                    0f, 0f, r1,
                     intArrayOf(withAlpha(primaryColor, 95), withAlpha(primaryColor, 0)),
                     null,
                     Shader.TileMode.CLAMP
                 )
-                canvas.drawCircle(cx1, cy1, r1, paint)
-
-                val cx2 = w * (0.72f + 0.16f * sin(t * 1.1f))
-                val cy2 = h * (0.68f + 0.10f * cos(t * 0.9f))
                 val r2 = w.coerceAtLeast(h) * 0.50f
-                paint.shader = RadialGradient(
-                    cx2, cy2, r2,
+                cachedOrb2Shader = RadialGradient(
+                    0f, 0f, r2,
                     intArrayOf(withAlpha(secondaryColor, 85), withAlpha(secondaryColor, 0)),
                     null,
                     Shader.TileMode.CLAMP
                 )
-                canvas.drawCircle(cx2, cy2, r2, paint)
+            }
+
+            // Base atmospheric gradient
+            paint.shader = cachedBgShader
+            canvas.drawRect(0f, 0f, w, h, paint)
+
+            if (currentPrefs.backgroundType != BackgroundType.AMOLED) {
+                // Drifting aurora/glow orbs synced with theme colors (translated around cached zero-centered shaders)
+                val cx1 = w * (0.32f + 0.18f * cos(t))
+                val cy1 = h * (0.28f + 0.12f * sin(t * 0.8f))
+                val r1 = w.coerceAtLeast(h) * 0.55f
+                paint.shader = cachedOrb1Shader
+                canvas.save()
+                canvas.translate(cx1, cy1)
+                canvas.drawCircle(0f, 0f, r1, paint)
+                canvas.restore()
+
+                val cx2 = w * (0.72f + 0.16f * sin(t * 1.1f))
+                val cy2 = h * (0.68f + 0.10f * cos(t * 0.9f))
+                val r2 = w.coerceAtLeast(h) * 0.50f
+                paint.shader = cachedOrb2Shader
+                canvas.save()
+                canvas.translate(cx2, cy2)
+                canvas.drawCircle(0f, 0f, r2, paint)
+                canvas.restore()
 
                 // Soft drifting stars / ambient particles
                 paint.shader = null
@@ -300,7 +363,7 @@ class YoucanFocusWallpaperService : WallpaperService() {
                 val mins = timerSnapshot.remainingSeconds / 60
                 val secs = timerSnapshot.remainingSeconds % 60
                 val subj = timerSnapshot.subject.ifBlank { "Focus Session" }
-                val label = "$subj • %02d:%02d".format(mins, secs)
+                val label = String.format(Locale.US, "%s • %02d:%02d", subj, mins, secs)
 
                 val scale = (w / 1080f).coerceIn(0.65f, 1.5f)
                 badgeTextPaint.textSize = 36f * scale

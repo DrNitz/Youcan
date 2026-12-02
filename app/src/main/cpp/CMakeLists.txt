@@ -59,6 +59,7 @@ target_link_options(
     whisper
     PRIVATE
     -Wl,--gc-sections
+    -Wl,-z,max-page-size=16384
 )
 
 find_library(LOG_LIB log)

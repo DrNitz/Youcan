@@ -1088,7 +1088,7 @@ fun VoiceActionSheet(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     val bannerMessage = confidencePrompt ?: if (parsedConfidence < 0.75f) {
-                        "Auto-save paused — please verify the fields below."
+                        "Auto-save paused. Please verify the fields below."
                     } else null
 
                     if (bannerMessage != null) {

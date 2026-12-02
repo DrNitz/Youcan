@@ -12,5 +12,7 @@ data class StudyReminderEntity(
     val minute: Int,
     val daysOfWeek: String = "", // Comma-separated Java DayOfWeek numbers (1=Mon..7=Sun), empty if one-off
     val oneOffDateEpochDay: Long? = null,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val linkedPlanId: Long? = null,
+    val isCompleted: Boolean = false
 )

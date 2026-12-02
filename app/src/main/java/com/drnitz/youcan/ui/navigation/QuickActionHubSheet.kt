@@ -85,24 +85,24 @@ fun QuickActionHubSheet(
             HubNavigationItem(
                 destination = AppDestination.HOME,
                 title = "Home",
-                icon = LucideIcons.House
+                icon = AppIcons.House
             ),
             HubNavigationItem(
                 destination = AppDestination.TIMER,
                 title = if (isFocusTimerRunning) "${focusSecondsRemaining / 60}m Left" else "Focus",
-                icon = LucideIcons.Timer,
+                icon = AppIcons.Timer,
                 isRunning = isFocusTimerRunning
             ),
             HubNavigationItem(
                 destination = AppDestination.TASKS,
                 title = "Schedule",
-                icon = LucideIcons.CircleCheckBig,
+                icon = AppIcons.CircleCheckBig,
                 badge = if (pendingTasksCount > 0) "$pendingTasksCount" else null
             ),
             HubNavigationItem(
                 destination = AppDestination.STREAKS,
                 title = "Streaks",
-                icon = LucideIcons.Flame,
+                icon = AppIcons.Flame,
                 badge = if (currentStreak > 0) "${currentStreak}d" else null
             )
         )
@@ -114,12 +114,12 @@ fun QuickActionHubSheet(
             HubNavigationItem(
                 destination = AppDestination.COUNTDOWNS,
                 title = "Countdowns",
-                icon = LucideIcons.CalendarDays
+                icon = AppIcons.CalendarDays
             ),
             HubNavigationItem(
                 destination = AppDestination.ANALYTICS,
                 title = "Analytics",
-                icon = LucideIcons.ChartColumn
+                icon = AppIcons.ChartColumn
             ),
             HubNavigationItem(
                 destination = AppDestination.BLOCKER,
@@ -129,17 +129,17 @@ fun QuickActionHubSheet(
             HubNavigationItem(
                 destination = AppDestination.USAGE,
                 title = "Usage",
-                icon = LucideIcons.Smartphone
+                icon = AppIcons.Smartphone
             ),
             HubNavigationItem(
                 destination = AppDestination.WIDGET_STUDIO,
                 title = "Widgets",
-                icon = LucideIcons.LayoutGrid
+                icon = AppIcons.LayoutGrid
             ),
             HubNavigationItem(
                 destination = AppDestination.SETTINGS,
                 title = "Settings",
-                icon = LucideIcons.Settings
+                icon = AppIcons.Settings
             )
         )
     }
@@ -232,7 +232,7 @@ fun QuickActionHubSheet(
                             haptic.lightClick()
                             onDismiss()
                         },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,

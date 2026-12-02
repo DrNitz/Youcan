@@ -38,7 +38,10 @@ data class BackupStats(
     val userMantraCount: Int
 )
 
-class BackupRepository(private val database: YoucanDatabase) {
+class BackupRepository(
+    private val database: YoucanDatabase,
+    private val context: android.content.Context? = null
+) {
 
     private val jsonEngine = Json {
         prettyPrint = true
@@ -114,6 +117,7 @@ class BackupRepository(private val database: YoucanDatabase) {
                             put("categoryLabel", p.categoryLabel)
                             put("seriesKey", p.seriesKey)
                             if (p.movedToDateEpochDay != null) put("movedToDateEpochDay", p.movedToDateEpochDay)
+                            if (p.movedFromDateEpochDay != null) put("movedFromDateEpochDay", p.movedFromDateEpochDay)
                         }
                     }
                 })
@@ -165,6 +169,7 @@ class BackupRepository(private val database: YoucanDatabase) {
                             put("daysOfWeek", r.daysOfWeek)
                             if (r.oneOffDateEpochDay != null) put("oneOffDateEpochDay", r.oneOffDateEpochDay)
                             put("isEnabled", r.isEnabled)
+                            put("isCompleted", r.isCompleted)
                         }
                     }
                 })
@@ -207,6 +212,7 @@ class BackupRepository(private val database: YoucanDatabase) {
 
             Result.success(totalRecords)
         } catch (e: Exception) {
+            runCatching { outputStream.close() }
             Result.failure(e)
         }
     }
@@ -215,6 +221,13 @@ class BackupRepository(private val database: YoucanDatabase) {
         try {
             val jsonString = inputStream.bufferedReader().use { it.readText() }
             val root = jsonEngine.parseToJsonElement(jsonString).jsonObject
+            val hasKnownBackupKeys = listOf(
+                "version", "sessions", "plans", "countdowns",
+                "reminders", "freezes", "favoriteQuotes", "userMantras"
+            ).any { root.containsKey(it) }
+            if (!hasKnownBackupKeys) {
+                return@withContext Result.failure(IllegalArgumentException("Unrecognized Youcan backup format"))
+            }
 
             var restoredCount = 0
 
@@ -255,7 +268,8 @@ class BackupRepository(private val database: YoucanDatabase) {
                             endMinuteOfDay = obj["endMinuteOfDay"]?.let { el -> runCatching { el.jsonPrimitive.int }.getOrNull() },
                             categoryLabel = obj["categoryLabel"]?.let { el -> runCatching { el.jsonPrimitive.content }.getOrNull() } ?: "",
                             seriesKey = obj["seriesKey"]?.let { el -> runCatching { el.jsonPrimitive.content }.getOrNull() } ?: "",
-                            movedToDateEpochDay = obj["movedToDateEpochDay"]?.let { el -> runCatching { el.jsonPrimitive.long }.getOrNull() }
+                            movedToDateEpochDay = obj["movedToDateEpochDay"]?.let { el -> runCatching { el.jsonPrimitive.long }.getOrNull() },
+                            movedFromDateEpochDay = obj["movedFromDateEpochDay"]?.let { el -> runCatching { el.jsonPrimitive.long }.getOrNull() }
                         )
                     )
                     restoredCount++
@@ -316,7 +330,8 @@ class BackupRepository(private val database: YoucanDatabase) {
                             minute = obj["minute"]?.jsonPrimitive?.int ?: 0,
                             daysOfWeek = obj["daysOfWeek"]?.jsonPrimitive?.content ?: "1,2,3,4,5,6,7",
                             oneOffDateEpochDay = obj["oneOffDateEpochDay"]?.jsonPrimitive?.long,
-                            isEnabled = obj["isEnabled"]?.jsonPrimitive?.boolean ?: true
+                            isEnabled = obj["isEnabled"]?.jsonPrimitive?.boolean ?: true,
+                            isCompleted = obj["isCompleted"]?.jsonPrimitive?.boolean ?: false
                         )
                     )
                     restoredCount++
@@ -362,7 +377,14 @@ class BackupRepository(private val database: YoucanDatabase) {
             }
 
             runCatching {
-                com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(com.drnitz.youcan.YoucanApplication.instance)
+                val appContext = context?.applicationContext ?: com.drnitz.youcan.YoucanApplication.instance
+                val reminderRepo = ReminderRepository(appContext, database.reminderDao(), database.dailyPlanDao())
+                val planRepo = PlanRepository(appContext, database.dailyPlanDao(), database.reminderDao())
+                reminderRepo.rescheduleAllEnabledReminders()
+                planRepo.rescheduleAllReminders()
+                CountdownRepository(appContext, database.countdownDao(), database.sessionDao())
+                    .rescheduleAllCountdowns()
+                com.drnitz.youcan.widget.WidgetUpdateHelper.updateAll(appContext)
             }
             Result.success(restoredCount)
         } catch (e: Exception) {

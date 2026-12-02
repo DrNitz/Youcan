@@ -155,7 +155,7 @@ class TaskAndQuoteTest {
     @Test
     fun appDestination_timerRenamedToFocus() {
         assertEquals("Focus", AppDestination.TIMER.title)
-        assertEquals("Lucide.Timer", AppDestination.TIMER.icon.name)
+        assertEquals("AppIcons.Timer", AppDestination.TIMER.icon.name)
     }
 
     @Test

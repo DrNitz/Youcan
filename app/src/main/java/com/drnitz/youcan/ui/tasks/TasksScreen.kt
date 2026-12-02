@@ -54,17 +54,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.drnitz.youcan.core.designsystem.components.PinSegmentedPill
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
+import com.drnitz.youcan.core.designsystem.components.SegmentedPill
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
 import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
+import com.drnitz.youcan.core.designsystem.rememberCurrentMinuteDateTime
 import com.drnitz.youcan.core.designsystem.rememberFabBottomMargin
 import com.drnitz.youcan.core.util.WidgetPinningHelper
 import com.drnitz.youcan.core.util.rememberHapticFeedback
+import com.drnitz.youcan.domain.model.ScheduleTimeRules
 import com.drnitz.youcan.domain.model.StudyReminderItem
 import com.drnitz.youcan.domain.model.SubTask
 import com.drnitz.youcan.domain.model.TaskItem
 import com.drnitz.youcan.domain.model.TaskPriority
-import com.drnitz.youcan.ui.navigation.LucideIcons
+import com.drnitz.youcan.ui.navigation.AppIcons
 import com.drnitz.youcan.ui.reminders.RemindersScreen
 import com.drnitz.youcan.widget.TasksWidgetReceiver
 import java.time.LocalDate
@@ -110,10 +112,17 @@ fun TasksScreen(
     onAddSubTask: (TaskItem, String, Int) -> Unit = { _, _, _ -> },
     onMoveSubTaskToTomorrow: (TaskItem, String) -> Unit = { _, _ -> },
     onContinueScheduleToTomorrow: (TaskItem) -> Unit = {},
+    onRescheduleSameDayTime: (TaskItem, Int?, Int?, Int?, Int?) -> Unit = { _, _, _, _, _ -> },
+    onContinueScheduleToDate: (TaskItem, LocalDate) -> Unit = { _, _ -> },
+    onRevertScheduleMove: (TaskItem, Int?, Int?, Boolean, Int?, Int?) -> Unit = { _, _, _, _, _, _ -> },
+    onUndoSourceScheduleMove: (TaskItem, Int?, Int?, Boolean, Int?, Int?) -> Unit = { _, _, _, _, _, _ -> },
+    onRevertSubTaskMove: (TaskItem, String, Int?, Int?, Boolean) -> Unit = { _, _, _, _, _ -> },
     reminders: List<StudyReminderItem> = emptyList(),
     onToggleReminder: (StudyReminderItem, Boolean) -> Unit = { _, _ -> },
     onDeleteReminder: (StudyReminderItem) -> Unit = {},
-    onAddReminder: (title: String, hour: Int, minute: Int, daysOfWeek: List<Int>) -> Unit = { _, _, _, _ -> },
+    onAddReminder: (title: String, hour: Int, minute: Int, daysOfWeek: List<Int>, oneOffDate: LocalDate?) -> Unit = { _, _, _, _, _ -> },
+    onToggleReminderCompleted: ((StudyReminderItem) -> Unit)? = null,
+    onRescheduleReminder: ((StudyReminderItem, String, Int, Int, List<Int>, LocalDate?) -> Unit)? = null,
     initialTab: Int = 0,
     modifier: Modifier = Modifier
 ) {
@@ -125,6 +134,7 @@ fun TasksScreen(
     val haptic = rememberHapticFeedback()
 
     val today = remember { LocalDate.now() }
+    val currentDateTime = rememberCurrentMinuteDateTime()
     val monthYearFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
     val shortDateFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault()) }
     val weekdayShortFormatter = remember { DateTimeFormatter.ofPattern("EEE", Locale.getDefault()) }
@@ -201,7 +211,7 @@ fun TasksScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                PinSegmentedPill(
+                SegmentedPill(
                     items = listOf("Schedule", "Reminders"),
                     selectedIndex = selectedTab,
                     onSelect = { selectedTab = it },
@@ -437,8 +447,9 @@ fun TasksScreen(
                                 (sum / tasks.size.toFloat()).coerceIn(0f, 1f)
                             }
                             val completedSchedules = tasks.count { it.isEffectivelyDone }
+                            val missedSchedules = tasks.count { ScheduleTimeRules.isTaskMissed(it, currentDateTime) }
 
-                            PinSoftCard(
+                            YoucanCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(18.dp)
                             ) {
@@ -453,10 +464,11 @@ fun TasksScreen(
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                        val summarySuffix = if (missedSchedules > 0) " • $missedSchedules missed" else ""
                                         Text(
-                                            text = "$completedSchedules/${tasks.size} schedules • ${(overallProgress * 100).toInt()}%",
+                                            text = "$completedSchedules/${tasks.size} schedules$summarySuffix • ${(overallProgress * 100).toInt()}%",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (missedSchedules > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -490,7 +502,7 @@ fun TasksScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Icon(
-                                        imageVector = LucideIcons.CircleCheckBig,
+                                        imageVector = AppIcons.CircleCheckBig,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                                         modifier = Modifier.size(34.dp)
@@ -532,11 +544,17 @@ fun TasksScreen(
                                 onToggleSubTask = onToggleSubTask,
                                 onAddSubTask = onAddSubTask,
                                 onMoveSubTaskToTomorrow = onMoveSubTaskToTomorrow,
-                                onContinueScheduleToTomorrow = onContinueScheduleToTomorrow
+                                onContinueScheduleToTomorrow = onContinueScheduleToTomorrow,
+                                onRescheduleSameDayTime = onRescheduleSameDayTime,
+                                onContinueScheduleToDate = onContinueScheduleToDate,
+                                onRevertScheduleMove = onRevertScheduleMove,
+                                onUndoSourceScheduleMove = onUndoSourceScheduleMove,
+                                onRevertSubTaskMove = onRevertSubTaskMove,
+                                now = currentDateTime
                             )
                         }
 
-                        if (!allCompleted) {
+                        if (!allCompleted && !selectedDate.plusDays(1).isBefore(today)) {
                             item {
                                 OutlinedButton(
                                     onClick = {
@@ -564,7 +582,10 @@ fun TasksScreen(
                     reminders = reminders,
                     onToggleReminder = onToggleReminder,
                     onDeleteReminder = onDeleteReminder,
-                    onAddReminder = onAddReminder
+                    onAddReminder = onAddReminder,
+                    onToggleReminderCompleted = onToggleReminderCompleted,
+                    onRescheduleReminder = onRescheduleReminder,
+                    now = currentDateTime
                 )
             }
         }

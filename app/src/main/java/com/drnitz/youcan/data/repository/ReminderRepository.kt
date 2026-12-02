@@ -5,10 +5,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.drnitz.youcan.data.local.dao.DailyPlanDao
 import com.drnitz.youcan.data.local.dao.ReminderDao
 import com.drnitz.youcan.data.local.entity.StudyReminderEntity
+import com.drnitz.youcan.domain.model.ScheduleTimeRules
 import com.drnitz.youcan.domain.model.StudyReminderItem
 import com.drnitz.youcan.receiver.ExactAlarmReceiver
+import com.drnitz.youcan.widget.WidgetUpdateHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
@@ -18,10 +21,9 @@ import java.time.ZoneId
 
 class ReminderRepository(
     private val context: Context,
-    private val reminderDao: ReminderDao
+    private val reminderDao: ReminderDao,
+    private val dailyPlanDao: DailyPlanDao? = null
 ) {
-    private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-
     val allReminders: Flow<List<StudyReminderItem>> = reminderDao.getAllReminders().map { list ->
         list.map { it.toDomain() }
     }
@@ -31,7 +33,9 @@ class ReminderRepository(
         hour: Int,
         minute: Int,
         daysOfWeek: List<Int>,
-        oneOffDate: LocalDate? = null
+        oneOffDate: LocalDate? = null,
+        linkedPlanId: Long? = null,
+        isCompleted: Boolean = false
     ): Long {
         val entity = StudyReminderEntity(
             title = title,
@@ -39,133 +43,198 @@ class ReminderRepository(
             minute = minute,
             daysOfWeek = daysOfWeek.joinToString(","),
             oneOffDateEpochDay = oneOffDate?.toEpochDay(),
-            isEnabled = true
+            isEnabled = !isCompleted,
+            linkedPlanId = linkedPlanId,
+            isCompleted = isCompleted
         )
         val id = reminderDao.insertReminder(entity)
         val savedItem = entity.copy(id = id).toDomain()
-        scheduleAlarm(savedItem)
-        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
+        if (!savedItem.isCompleted) {
+            scheduleAlarm(savedItem)
+        }
+        WidgetUpdateHelper.updateReminderWidgets(context)
         return id
     }
 
     suspend fun updateReminder(item: StudyReminderItem) {
-        reminderDao.updateReminder(item.toEntity())
-        if (item.isEnabled) {
-            scheduleAlarm(item)
+        val normalized = if (item.isCompleted) item.copy(isEnabled = false) else item
+        reminderDao.updateReminder(normalized.toEntity())
+        if (normalized.isEnabled && !normalized.isCompleted) {
+            scheduleAlarm(normalized)
         } else {
-            cancelAlarm(item)
+            cancelAlarm(normalized)
         }
-        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
+        syncLinkedPlanFromReminder(normalized)
+        WidgetUpdateHelper.updateAll(context)
+    }
+
+    /**
+     * Reschedules a reminder's time (and optional one-off date), enforcing the future-time rule.
+     * Returns true if applied, false if rejected as a past date/time move.
+     */
+    suspend fun rescheduleReminder(
+        item: StudyReminderItem,
+        hour: Int,
+        minute: Int,
+        oneOffDate: LocalDate? = item.oneOffDate,
+        daysOfWeek: List<Int> = item.daysOfWeek,
+        now: LocalDateTime = LocalDateTime.now()
+    ): Boolean {
+        val checkDate = oneOffDate
+        if (checkDate != null && daysOfWeek.isEmpty() &&
+            !ScheduleTimeRules.canMoveOrRescheduleTo(
+                targetDate = checkDate,
+                reminderHour = hour,
+                reminderMinute = minute,
+                now = now
+            )
+        ) {
+            return false
+        }
+        if (checkDate == null && daysOfWeek.isEmpty() &&
+            !ScheduleTimeRules.canMoveOrRescheduleTo(
+                targetDate = now.toLocalDate(),
+                reminderHour = hour,
+                reminderMinute = minute,
+                now = now
+            )
+        ) {
+            return false
+        }
+
+        val updated = item.copy(
+            hour = hour,
+            minute = minute,
+            oneOffDate = oneOffDate,
+            daysOfWeek = daysOfWeek
+        )
+        updateReminder(updated)
+        return true
     }
 
     suspend fun toggleReminder(id: Long) {
         val entity = reminderDao.getReminderById(id) ?: return
-        val updated = entity.copy(isEnabled = !entity.isEnabled)
+        val nextEnabled = !entity.isEnabled
+        val updated = entity.copy(
+            isEnabled = nextEnabled,
+            isCompleted = if (nextEnabled) false else entity.isCompleted
+        )
         reminderDao.updateReminder(updated)
         val domain = updated.toDomain()
-        if (updated.isEnabled) {
+        if (updated.isEnabled && !updated.isCompleted) {
             scheduleAlarm(domain)
         } else {
             cancelAlarm(domain)
         }
-        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
+        if (nextEnabled && entity.isCompleted) {
+            syncLinkedPlanCompletion(entity.linkedPlanId, completed = false)
+        }
+        WidgetUpdateHelper.updateAll(context)
+    }
+
+    suspend fun toggleCompletion(item: StudyReminderItem) {
+        toggleCompletion(item.id)
+    }
+
+    suspend fun toggleCompletion(id: Long) {
+        val entity = reminderDao.getReminderById(id) ?: return
+        val nextCompleted = !entity.isCompleted
+        val updated = entity.copy(
+            isCompleted = nextCompleted,
+            isEnabled = !nextCompleted
+        )
+        reminderDao.updateReminder(updated)
+        val domain = updated.toDomain()
+        if (updated.isEnabled && !updated.isCompleted) {
+            scheduleAlarm(domain)
+        } else {
+            cancelAlarm(domain)
+        }
+        syncLinkedPlanCompletion(entity.linkedPlanId, completed = nextCompleted)
+        WidgetUpdateHelper.updateAll(context)
     }
 
     suspend fun deleteReminder(item: StudyReminderItem) {
         cancelAlarm(item)
         reminderDao.deleteReminder(item.toEntity())
-        com.drnitz.youcan.widget.WidgetUpdateHelper.updateReminderWidgets(context)
+        val planId = item.linkedPlanId
+        if (planId != null && dailyPlanDao != null) {
+            val plan = dailyPlanDao.getPlanById(planId)
+            if (plan != null) {
+                dailyPlanDao.updatePlan(
+                    plan.copy(
+                        hasReminder = false,
+                        reminderHour = null,
+                        reminderMinute = null,
+                        linkedReminderId = null
+                    )
+                )
+            }
+        }
+        WidgetUpdateHelper.updateAll(context)
+    }
+
+    private suspend fun syncLinkedPlanFromReminder(reminder: StudyReminderItem) {
+        val planId = reminder.linkedPlanId ?: return
+        val dao = dailyPlanDao ?: return
+        val plan = dao.getPlanById(planId) ?: return
+        dao.updatePlan(
+            plan.copy(
+                hasReminder = true,
+                reminderHour = reminder.hour,
+                reminderMinute = reminder.minute,
+                isCompleted = reminder.isCompleted,
+                linkedReminderId = reminder.id
+            )
+        )
+    }
+
+    private suspend fun syncLinkedPlanCompletion(planId: Long?, completed: Boolean) {
+        if (planId == null || dailyPlanDao == null) return
+        val plan = dailyPlanDao.getPlanById(planId) ?: return
+        val existingSubtasks = PlanRepository.parseSubtasks(plan.subtasksJson)
+        val updatedSubtasks = if (existingSubtasks.isEmpty()) {
+            existingSubtasks
+        } else {
+            existingSubtasks.map { sub ->
+                if (sub.movedToDateEpochDay != null) sub else sub.copy(isCompleted = completed)
+            }
+        }
+        val effectiveDone = if (updatedSubtasks.isNotEmpty()) {
+            updatedSubtasks.all { it.isResolved }
+        } else {
+            completed
+        }
+        dailyPlanDao.updatePlan(
+            plan.copy(
+                isCompleted = effectiveDone,
+                subtasksJson = PlanRepository.serializeSubtasks(updatedSubtasks)
+            )
+        )
     }
 
     suspend fun rescheduleAllEnabledReminders() {
         val enabled = reminderDao.getEnabledRemindersSync()
         for (entity in enabled) {
-            scheduleAlarm(entity.toDomain())
+            if (!entity.isCompleted) {
+                scheduleAlarm(entity.toDomain())
+            }
         }
     }
 
-    fun scheduleAlarm(item: StudyReminderItem) {
-        if (!item.isEnabled) return
+    suspend fun rescheduleRecurringReminderAfterFire(id: Long) {
+        val entity = reminderDao.getReminderById(id) ?: return
+        val domain = entity.toDomain()
+        if (!domain.isEnabled || domain.isCompleted || domain.daysOfWeek.isEmpty()) return
+        scheduleAlarm(domain, minFutureMillis = System.currentTimeMillis() + 65_000L)
+    }
 
-        val nextTriggerMillis = calculateNextTriggerMillis(item) ?: return
-        val intent = Intent(context, ExactAlarmReceiver::class.java).apply {
-            putExtra("reminder_id", item.id)
-            putExtra("reminder_title", item.title)
-        }
-
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            item.id.toInt(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    nextTriggerMillis,
-                    pendingIntent
-                )
-            } else {
-                alarmManager.setExact(
-                    AlarmManager.RTC_WAKEUP,
-                    nextTriggerMillis,
-                    pendingIntent
-                )
-            }
-        } catch (_: SecurityException) {
-            // Degrade gracefully if exact alarm permission was revoked by user
-        }
+    fun scheduleAlarm(item: StudyReminderItem, minFutureMillis: Long = System.currentTimeMillis()) {
+        scheduleReminderAlarm(context, item, minFutureMillis)
     }
 
     fun cancelAlarm(item: StudyReminderItem) {
-        val intent = Intent(context, ExactAlarmReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            item.id.toInt(),
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (pendingIntent != null) {
-            alarmManager.cancel(pendingIntent)
-        }
-    }
-
-    private fun calculateNextTriggerMillis(item: StudyReminderItem): Long? {
-        val now = LocalDateTime.now()
-        val zone = ZoneId.systemDefault()
-
-        if (item.oneOffDate != null) {
-            val triggerTime = item.oneOffDate.atTime(item.hour, item.minute)
-            if (triggerTime.isAfter(now)) {
-                return triggerTime.atZone(zone).toInstant().toEpochMilli()
-            }
-            return null
-        }
-
-        if (item.daysOfWeek.isEmpty()) {
-            // One-off for today or tomorrow
-            var triggerTime = now.toLocalDate().atTime(item.hour, item.minute)
-            if (!triggerTime.isAfter(now)) {
-                triggerTime = triggerTime.plusDays(1)
-            }
-            return triggerTime.atZone(zone).toInstant().toEpochMilli()
-        }
-
-        // Recurring weekly on specific days
-        val targetDays = item.daysOfWeek.map { DayOfWeek.of(it) }.toSet()
-        var checkDate = now.toLocalDate()
-        for (i in 0..7) {
-            if (targetDays.contains(checkDate.dayOfWeek)) {
-                val candidateTime = checkDate.atTime(item.hour, item.minute)
-                if (candidateTime.isAfter(now)) {
-                    return candidateTime.atZone(zone).toInstant().toEpochMilli()
-                }
-            }
-            checkDate = checkDate.plusDays(1)
-        }
-        return null
+        cancelReminderAlarm(context, item.id)
     }
 
     private fun StudyReminderEntity.toDomain(): StudyReminderItem {
@@ -179,7 +248,9 @@ class ReminderRepository(
             minute = minute,
             daysOfWeek = days,
             oneOffDate = oneOff,
-            isEnabled = isEnabled
+            isEnabled = isEnabled,
+            linkedPlanId = linkedPlanId,
+            isCompleted = isCompleted
         )
     }
 
@@ -191,7 +262,113 @@ class ReminderRepository(
             minute = minute,
             daysOfWeek = daysOfWeek.joinToString(","),
             oneOffDateEpochDay = oneOffDate?.toEpochDay(),
-            isEnabled = isEnabled
+            isEnabled = isEnabled,
+            linkedPlanId = linkedPlanId,
+            isCompleted = isCompleted
         )
+    }
+
+    companion object {
+        fun scheduleReminderAlarm(
+            context: Context,
+            item: StudyReminderItem,
+            minFutureMillis: Long = System.currentTimeMillis()
+        ) {
+            if (!item.isEnabled || item.isCompleted) return
+            val nextTriggerMillis = calculateNextTriggerMillis(item, minFutureMillis) ?: return
+            val requestCode = ExactAlarmReceiver.reminderRequestCode(item.id)
+            val intent = Intent(context, ExactAlarmReceiver::class.java).apply {
+                putExtra(ExactAlarmReceiver.EXTRA_REMINDER_ID, item.id)
+                putExtra(ExactAlarmReceiver.EXTRA_LINKED_PLAN_ID, item.linkedPlanId ?: 0L)
+                putExtra(ExactAlarmReceiver.EXTRA_REMINDER_TITLE, item.title)
+                putExtra(ExactAlarmReceiver.EXTRA_ALARM_TYPE, ExactAlarmReceiver.TYPE_REMINDER)
+                putExtra(ExactAlarmReceiver.EXTRA_NOTIFICATION_ID, requestCode)
+            }
+
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        nextTriggerMillis,
+                        pendingIntent
+                    )
+                } else {
+                    alarmManager.setExact(
+                        AlarmManager.RTC_WAKEUP,
+                        nextTriggerMillis,
+                        pendingIntent
+                    )
+                }
+            } catch (_: SecurityException) {
+                // Degrade gracefully if exact alarm permission was revoked by user
+            }
+        }
+
+        fun cancelReminderAlarm(context: Context, reminderId: Long) {
+            val intent = Intent(context, ExactAlarmReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                ExactAlarmReceiver.reminderRequestCode(reminderId),
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pendingIntent != null) {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
+            }
+        }
+
+        internal fun calculateNextTriggerMillis(
+            item: StudyReminderItem,
+            minFutureMillis: Long = System.currentTimeMillis()
+        ): Long? {
+            val now = LocalDateTime.now()
+            val zone = ZoneId.systemDefault()
+            val thresholdMillis = maxOf(System.currentTimeMillis(), minFutureMillis)
+
+            if (item.oneOffDate != null) {
+                val triggerMillis = item.oneOffDate.atTime(item.hour, item.minute)
+                    .atZone(zone).toInstant().toEpochMilli()
+                if (triggerMillis > thresholdMillis) {
+                    return triggerMillis
+                }
+                return null
+            }
+
+            if (item.daysOfWeek.isEmpty()) {
+                // One-off for today or tomorrow
+                var triggerTime = now.toLocalDate().atTime(item.hour, item.minute)
+                var triggerMillis = triggerTime.atZone(zone).toInstant().toEpochMilli()
+                if (triggerMillis <= thresholdMillis) {
+                    triggerTime = triggerTime.plusDays(1)
+                    triggerMillis = triggerTime.atZone(zone).toInstant().toEpochMilli()
+                }
+                return triggerMillis
+            }
+
+            // Recurring weekly on specific days
+            val targetDays = item.daysOfWeek.map { DayOfWeek.of(it) }.toSet()
+            var checkDate = now.toLocalDate()
+            for (i in 0..7) {
+                if (targetDays.contains(checkDate.dayOfWeek)) {
+                    val candidateMillis = checkDate.atTime(item.hour, item.minute)
+                        .atZone(zone).toInstant().toEpochMilli()
+                    if (candidateMillis > thresholdMillis) {
+                        return candidateMillis
+                    }
+                }
+                checkDate = checkDate.plusDays(1)
+            }
+            return null
+        }
     }
 }

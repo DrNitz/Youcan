@@ -48,13 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
-import com.drnitz.youcan.core.designsystem.components.PinTactileButton
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
+import com.drnitz.youcan.core.designsystem.components.TactileButton
 import com.drnitz.youcan.core.util.WidgetPinningHelper
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.CountdownItem
 import com.drnitz.youcan.domain.model.CountdownTimeCalculator
-import com.drnitz.youcan.ui.navigation.LucideIcons
+import com.drnitz.youcan.ui.navigation.AppIcons
 import com.drnitz.youcan.widget.CountdownWidgetReceiver
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -94,9 +94,9 @@ fun HeroCountdownCard(
         else -> Color(0xFFEF4444)
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "HeroAlertPulse")
-    val pulseAlpha by if (isCrimsonAlert) {
-        pulseTransition.animateFloat(
+    val pulseAlpha = if (isCrimsonAlert) {
+        val pulseTransition = rememberInfiniteTransition(label = "HeroAlertPulse")
+        val anim by pulseTransition.animateFloat(
             initialValue = 0.35f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
@@ -105,8 +105,9 @@ fun HeroCountdownCard(
             ),
             label = "AlertPulseAlpha"
         )
+        anim
     } else {
-        rememberUpdatedState(1f)
+        1f
     }
 
     val baseline = if (countdown.createdAtEpochMillis in 1 until countdown.targetEpochMillis) {
@@ -124,7 +125,7 @@ fun HeroCountdownCard(
             .format(DateTimeFormatter.ofPattern("EEEE, MMM d 'at' h:mm a"))
     }
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier
             .fillMaxWidth()
             .then(
@@ -222,7 +223,7 @@ fun HeroCountdownCard(
                             modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
-                                imageVector = LucideIcons.Pin,
+                                imageVector = AppIcons.Pin,
                                 contentDescription = "Pin Widget",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 modifier = Modifier.size(16.dp)
@@ -245,7 +246,7 @@ fun HeroCountdownCard(
                             modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
-                                imageVector = LucideIcons.Share2,
+                                imageVector = AppIcons.Share2,
                                 contentDescription = "Share",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 modifier = Modifier.size(16.dp)
@@ -382,7 +383,7 @@ fun HeroCountdownCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val activeFocusTag = countdown.activeFocusTag
-                    PinTactileButton(
+                    TactileButton(
                         onClick = {
                             haptic.success()
                             onStartFocus(activeFocusTag)
@@ -393,7 +394,7 @@ fun HeroCountdownCard(
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Icon(
-                            imageVector = LucideIcons.Play,
+                            imageVector = AppIcons.Play,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp)
                         )
@@ -416,7 +417,7 @@ fun HeroCountdownCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = LucideIcons.Sparkles,
+                                imageVector = AppIcons.Sparkles,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(13.dp)

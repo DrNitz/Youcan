@@ -37,16 +37,23 @@ object VoiceCommandHandler {
 
         val host = uri.host ?: ""
         val path = uri.path ?: ""
-        val query = uri.query ?: ""
+        val query = uri.rawQuery ?: ""
         val queryParams = query.split("&").mapNotNull {
-            val parts = it.split("=")
-            if (parts.size == 2) parts[0] to parts[1] else null
+            val idx = it.indexOf('=')
+            if (idx > 0) it.substring(0, idx) to it.substring(idx + 1) else null
         }.toMap()
 
         return when {
             host == "timer" && (path.contains("start") || queryParams.containsKey("start")) -> {
-                val minutes = queryParams["minutes"]?.toIntOrNull() ?: 25
-                val subject = queryParams["subject"]?.replace("%20", " ")?.replace("+", " ") ?: "General Study"
+                val minutes = queryParams["minutes"]?.toIntOrNull()?.coerceIn(1, 240) ?: 25
+                val rawSubject = queryParams["subject"]
+                val subject = if (rawSubject.isNullOrBlank()) {
+                    "General Study"
+                } else {
+                    runCatching { java.net.URLDecoder.decode(rawSubject, "UTF-8") }
+                        .getOrElse { rawSubject.replace("%20", " ").replace("+", " ") }
+                        .ifBlank { "General Study" }
+                }
                 VoiceAction.StartTimer(minutes, subject)
             }
             host == "timer" && path.contains("pause") -> VoiceAction.PauseTimer
@@ -77,7 +84,11 @@ object VoiceCommandHandler {
     fun executeAction(context: Context, action: VoiceAction) {
         when (action) {
             is VoiceAction.StartTimer -> {
-                FocusTimerService.startTimer(context, action.subject)
+                FocusTimerService.startTimer(
+                    context = context,
+                    subject = action.subject,
+                    customDurationMinutes = action.minutes.takeIf { it > 0 }
+                )
             }
             is VoiceAction.PauseTimer -> {
                 FocusTimerService.pauseTimer(context)

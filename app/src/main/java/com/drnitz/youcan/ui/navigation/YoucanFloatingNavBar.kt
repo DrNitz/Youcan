@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,17 +15,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -47,13 +44,10 @@ import com.drnitz.youcan.core.designsystem.tactileSurface
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 
 /**
- * Astryx by Meta-inspired Floating Navigation Dock for Youcan.
- *
- * Implements a soft-cornered, floating capsule dock with spring physics,
- * tactile haptics, and responsive layout across compact phones, foldables, and tablets.
+ * Floating bottom navigation dock for Youcan with spring feedback and adaptive width clamping.
  */
 @Composable
-fun AstryxFloatingNavBar(
+fun YoucanFloatingNavBar(
     destinations: List<AppDestination>,
     currentDestination: AppDestination,
     onDestinationSelected: (AppDestination) -> Unit,
@@ -100,7 +94,7 @@ fun AstryxFloatingNavBar(
                         else -> currentDestination == tab
                     }
 
-                    AstryxNavItem(
+                    FloatingNavItem(
                         title = tab.title,
                         icon = tab.icon,
                         isSelected = isSelected,
@@ -149,7 +143,7 @@ fun AstryxFloatingNavBar(
 }
 
 @Composable
-private fun AstryxNavItem(
+private fun FloatingNavItem(
     title: String,
     icon: ImageVector,
     isSelected: Boolean,
@@ -194,6 +188,7 @@ private fun AstryxNavItem(
 
     Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(22.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -232,7 +227,7 @@ private fun AstryxNavItem(
                 color = contentColor,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Clip
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

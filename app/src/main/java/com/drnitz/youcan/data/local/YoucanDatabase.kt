@@ -41,7 +41,7 @@ import com.drnitz.youcan.data.local.entity.UserMantraEntity
         UserMantraEntity::class,
         MascotEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class YoucanDatabase : RoomDatabase() {
@@ -145,6 +145,15 @@ abstract class YoucanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_plans ADD COLUMN movedFromDateEpochDay INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE daily_plans ADD COLUMN linkedReminderId INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE study_reminders ADD COLUMN linkedPlanId INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE study_reminders ADD COLUMN isCompleted INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): YoucanDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -152,8 +161,8 @@ abstract class YoucanDatabase : RoomDatabase() {
                     YoucanDatabase::class.java,
                     "youcan_database.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2)
                     .build()
                 INSTANCE = instance
                 instance

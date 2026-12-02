@@ -61,6 +61,9 @@ interface DailyPlanDao {
 
     @Query("SELECT * FROM daily_plans WHERE id = :id LIMIT 1")
     suspend fun getPlanById(id: Long): DailyPlanEntity?
+
+    @Query("SELECT * FROM daily_plans WHERE seriesKey = :seriesKey AND dateEpochDay = :epochDay LIMIT 1")
+    suspend fun findBySeriesAndDateSync(seriesKey: String, epochDay: Long): DailyPlanEntity?
 }
 
 @Dao

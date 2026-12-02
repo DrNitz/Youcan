@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
@@ -18,10 +19,10 @@ import androidx.compose.ui.unit.dp
 import com.drnitz.youcan.core.designsystem.tactileSurface
 
 /**
- * PinUI-inspired Tactile Button with soft spring depression physics and haptics.
+ * Tactile pill button with spring depression physics and haptic feedback.
  */
 @Composable
-fun PinTactileButton(
+fun TactileButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = CircleShape,
@@ -35,6 +36,7 @@ fun PinTactileButton(
 
     Row(
         modifier = modifier
+            .heightIn(min = 44.dp)
             .tactileSurface(
                 shape = shape,
                 containerColor = bg,

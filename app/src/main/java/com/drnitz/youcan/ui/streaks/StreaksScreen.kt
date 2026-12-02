@@ -41,8 +41,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drnitz.youcan.core.designsystem.AppWindowWidthClass
 import com.drnitz.youcan.core.designsystem.MinTouchTargetBox
 import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
+import com.drnitz.youcan.core.designsystem.rememberWindowWidthClass
 import com.drnitz.youcan.core.util.WidgetPinningHelper
 import com.drnitz.youcan.data.local.entity.FocusSessionEntity
 import com.drnitz.youcan.domain.model.StreakData
@@ -66,6 +68,7 @@ fun StreaksScreen(
     var showInsightsSheet by remember { mutableStateOf(false) }
 
     val bottomClearance = rememberBottomOverlayClearance()
+    val widthClass = rememberWindowWidthClass()
 
     LazyColumn(
         modifier = modifier
@@ -83,19 +86,42 @@ fun StreaksScreen(
             )
         }
 
-        item {
-            YourStatsBentoCard(
-                streakData = streakData,
-                insights = insights,
-                onOpenInsights = { showInsightsSheet = true }
-            )
-        }
+        if (widthClass == AppWindowWidthClass.COMPACT) {
+            item {
+                YourStatsBentoCard(
+                    streakData = streakData,
+                    insights = insights,
+                    onOpenInsights = { showInsightsSheet = true }
+                )
+            }
 
-        item {
-            EarnedBadgeShowcaseCard(
-                insights = insights,
-                streakData = streakData
-            )
+            item {
+                EarnedBadgeShowcaseCard(
+                    insights = insights,
+                    streakData = streakData
+                )
+            }
+        } else {
+            // Medium & Expanded: pair summary bento card + badges side-by-side
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    YourStatsBentoCard(
+                        streakData = streakData,
+                        insights = insights,
+                        onOpenInsights = { showInsightsSheet = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    EarnedBadgeShowcaseCard(
+                        insights = insights,
+                        streakData = streakData,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         item {
@@ -216,6 +242,25 @@ fun StreaksScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
+                    }
+                }
+            }
+        } else if (widthClass == AppWindowWidthClass.EXPANDED) {
+            items(sessions.chunked(2)) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    for (session in pair) {
+                        SessionHistoryItem(
+                            session = session,
+                            onDelete = { onDeleteSession(session) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }

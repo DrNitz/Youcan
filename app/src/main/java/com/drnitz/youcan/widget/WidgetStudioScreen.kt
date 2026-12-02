@@ -679,14 +679,14 @@ fun WidgetStudioScreen(
                     onToggleLiveTask = { task ->
                         if (db != null) {
                             coroutineScope.launch {
-                                PlanRepository(context, db.dailyPlanDao()).togglePlanCompletion(task.id)
+                                PlanRepository(context, db.dailyPlanDao(), db.reminderDao()).togglePlanCompletion(task.id)
                             }
                         }
                     },
                     onToggleLiveReminder = { reminder ->
                         if (db != null) {
                             coroutineScope.launch {
-                                ReminderRepository(context, db.reminderDao()).toggleReminder(reminder.id)
+                                ReminderRepository(context, db.reminderDao(), db.dailyPlanDao()).toggleReminder(reminder.id)
                             }
                         }
                     },
@@ -1751,11 +1751,12 @@ private fun InteractiveComponentDemo(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "— ${q.author}",
+                            text = "- ${q.author}",
                             color = primaryColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

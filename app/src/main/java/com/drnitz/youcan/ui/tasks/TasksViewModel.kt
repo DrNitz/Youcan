@@ -105,22 +105,110 @@ class TasksViewModel(
         }
     }
 
-    fun moveSubTaskToTomorrow(
+    fun rescheduleTaskTime(
         task: TaskItem,
-        subTaskId: String,
-        targetDate: LocalDate = task.date.plusDays(1)
+        newStartMinuteOfDay: Int?,
+        newEndMinuteOfDay: Int?,
+        newReminderHour: Int? = task.reminderHour,
+        newReminderMinute: Int? = task.reminderMinute,
+        onRejected: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            planRepo.moveSubTaskToDate(task, subTaskId, targetDate)
+            val ok = planRepo.rescheduleSameDayTime(
+                task = task,
+                newStartMinuteOfDay = newStartMinuteOfDay,
+                newEndMinuteOfDay = newEndMinuteOfDay,
+                newReminderHour = newReminderHour,
+                newReminderMinute = newReminderMinute
+            )
+            if (!ok) onRejected()
         }
     }
 
-    fun continueScheduleToTomorrow(
+    fun moveSubTaskToDate(
         task: TaskItem,
-        targetDate: LocalDate = task.date.plusDays(1)
+        subTaskId: String,
+        targetDate: LocalDate = task.date.plusDays(1),
+        onRejected: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            planRepo.continueScheduleToDate(task, targetDate)
+            val ok = planRepo.moveSubTaskToDate(task, subTaskId, targetDate)
+            if (!ok) onRejected()
+        }
+    }
+
+    fun continueScheduleToDate(
+        task: TaskItem,
+        targetDate: LocalDate = task.date.plusDays(1),
+        onRejected: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val ok = planRepo.continueScheduleToDate(task, targetDate)
+            if (!ok) onRejected()
+        }
+    }
+
+    fun revertScheduleMove(
+        movedTask: TaskItem,
+        overrideStartMinuteOfDay: Int? = null,
+        overrideEndMinuteOfDay: Int? = null,
+        hasOverrideTime: Boolean = false,
+        overrideReminderHour: Int? = null,
+        overrideReminderMinute: Int? = null,
+        onRejected: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val ok = planRepo.revertScheduleToOriginDate(
+                movedSchedule = movedTask,
+                overrideStartMinuteOfDay = overrideStartMinuteOfDay,
+                overrideEndMinuteOfDay = overrideEndMinuteOfDay,
+                hasOverrideTime = hasOverrideTime,
+                overrideReminderHour = overrideReminderHour,
+                overrideReminderMinute = overrideReminderMinute
+            )
+            if (!ok) onRejected()
+        }
+    }
+
+    fun undoMoveFromSourceSchedule(
+        sourceTask: TaskItem,
+        overrideStartMinuteOfDay: Int? = null,
+        overrideEndMinuteOfDay: Int? = null,
+        hasOverrideTime: Boolean = false,
+        overrideReminderHour: Int? = null,
+        overrideReminderMinute: Int? = null,
+        onRejected: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val ok = planRepo.undoMoveFromSourceSchedule(
+                sourceSchedule = sourceTask,
+                overrideStartMinuteOfDay = overrideStartMinuteOfDay,
+                overrideEndMinuteOfDay = overrideEndMinuteOfDay,
+                hasOverrideTime = hasOverrideTime,
+                overrideReminderHour = overrideReminderHour,
+                overrideReminderMinute = overrideReminderMinute
+            )
+            if (!ok) onRejected()
+        }
+    }
+
+    fun revertSubTaskMove(
+        task: TaskItem,
+        subTaskId: String,
+        overrideStartMinuteOfDay: Int? = null,
+        overrideEndMinuteOfDay: Int? = null,
+        hasOverrideTime: Boolean = false,
+        onRejected: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val ok = planRepo.revertSubTaskMove(
+                schedule = task,
+                subTaskId = subTaskId,
+                overrideStartMinuteOfDay = overrideStartMinuteOfDay,
+                overrideEndMinuteOfDay = overrideEndMinuteOfDay,
+                hasOverrideTime = hasOverrideTime
+            )
+            if (!ok) onRejected()
         }
     }
 
@@ -161,9 +249,36 @@ class TasksViewModel(
         }
     }
 
+    fun rescheduleReminder(
+        reminder: StudyReminderItem,
+        title: String,
+        hour: Int,
+        minute: Int,
+        daysOfWeek: List<Int>,
+        oneOffDate: LocalDate?,
+        onRejected: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val ok = reminderRepo.rescheduleReminder(
+                item = reminder.copy(title = title),
+                hour = hour,
+                minute = minute,
+                oneOffDate = oneOffDate,
+                daysOfWeek = daysOfWeek
+            )
+            if (!ok) onRejected()
+        }
+    }
+
     fun toggleReminder(reminder: StudyReminderItem, isEnabled: Boolean) {
         viewModelScope.launch {
             reminderRepo.updateReminder(reminder.copy(isEnabled = isEnabled))
+        }
+    }
+
+    fun toggleReminderCompletion(reminder: StudyReminderItem) {
+        viewModelScope.launch {
+            reminderRepo.toggleCompletion(reminder)
         }
     }
 

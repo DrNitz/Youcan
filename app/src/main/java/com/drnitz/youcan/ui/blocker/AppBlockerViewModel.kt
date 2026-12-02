@@ -104,6 +104,12 @@ class AppBlockerViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun setEmergencyPassMinutes(minutes: Int) {
+        viewModelScope.launch {
+            preferences.setEmergencyPassMinutes(minutes)
+        }
+    }
+
     fun setShowQuoteOnBlock(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setShowQuoteOnBlock(enabled)

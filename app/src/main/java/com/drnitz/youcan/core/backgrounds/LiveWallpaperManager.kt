@@ -86,8 +86,16 @@ class LiveWallpaperManager(
     private val wallpaperDir: File
         get() = File(context.filesDir, WALLPAPER_DIR_NAME)
 
-    private val _presetStates = MutableStateFlow(computeInitialStates())
+    private val _presetStates = MutableStateFlow(
+        PRESETS.associate { it.id to LiveWallpaperDownloadState.NotDownloaded as LiveWallpaperDownloadState }
+    )
     val presetStates: StateFlow<Map<String, LiveWallpaperDownloadState>> = _presetStates.asStateFlow()
+
+    init {
+        scope.launch {
+            _presetStates.value = computeInitialStates()
+        }
+    }
 
     private fun computeInitialStates(): Map<String, LiveWallpaperDownloadState> {
         return PRESETS.associate { preset ->

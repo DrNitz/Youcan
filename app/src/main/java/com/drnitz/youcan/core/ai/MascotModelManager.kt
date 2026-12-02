@@ -78,8 +78,15 @@ class MascotModelManager(private val context: Context) {
     val animeModelFile: File
         get() = File(modelDir, ANIME_FILE)
 
-    private val _state = MutableStateFlow(computeInitialState())
+    private val _state =
+        MutableStateFlow<MascotModelsDownloadState>(MascotModelsDownloadState.NotDownloaded)
     val state: StateFlow<MascotModelsDownloadState> = _state.asStateFlow()
+
+    init {
+        scope.launch {
+            _state.value = computeInitialState()
+        }
+    }
 
     private fun computeInitialState(): MascotModelsDownloadState {
         return if (isCoreReady()) MascotModelsDownloadState.Ready else MascotModelsDownloadState.NotDownloaded

@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drnitz.youcan.core.designsystem.MinTouchTargetBox
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.CountdownItem
 import com.drnitz.youcan.domain.model.CountdownPhaseItem
@@ -529,68 +530,100 @@ fun AddCountdownDialog(
                         }
 
                         draftPhases.forEachIndexed { idx, phase ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(phase.colorHex))
-                                )
-                                OutlinedTextField(
-                                    value = phase.title,
-                                    onValueChange = { updated ->
-                                        draftPhases[idx] = phase.copy(title = updated)
-                                    },
-                                    placeholder = { Text("Block name") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    IconButton(
-                                        onClick = {
-                                            if (phase.days > 1) {
-                                                draftPhases[idx] = phase.copy(days = phase.days - 1)
-                                            }
-                                        },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Remove, contentDescription = "Decrease days", modifier = Modifier.size(14.dp))
-                                    }
-                                    Text(
-                                        text = "${phase.days}d",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(phase.colorHex))
                                     )
-                                    IconButton(
-                                        onClick = {
-                                            draftPhases[idx] = phase.copy(days = (phase.days + 1).coerceAtMost(365))
+                                    OutlinedTextField(
+                                        value = phase.title,
+                                        onValueChange = { updated ->
+                                            draftPhases[idx] = phase.copy(title = updated)
                                         },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = "Increase days", modifier = Modifier.size(14.dp))
-                                    }
+                                        placeholder = { Text("Block name") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
                                 }
-                                IconButton(
-                                    onClick = { draftPhases.removeAt(idx) },
-                                    modifier = Modifier.size(28.dp)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Remove block",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        MinTouchTargetBox(
+                                            onClick = {
+                                                if (phase.days > 1) {
+                                                    draftPhases[idx] = phase.copy(days = phase.days - 1)
+                                                }
+                                            },
+                                            minWidth = 44.dp,
+                                            minHeight = 44.dp,
+                                            clipShape = CircleShape
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Remove,
+                                                contentDescription = "Decrease days",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "${phase.days}d",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        )
+                                        MinTouchTargetBox(
+                                            onClick = {
+                                                draftPhases[idx] = phase.copy(days = (phase.days + 1).coerceAtMost(365))
+                                            },
+                                            minWidth = 44.dp,
+                                            minHeight = 44.dp,
+                                            clipShape = CircleShape
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Add,
+                                                contentDescription = "Increase days",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = { draftPhases.removeAt(idx) },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Remove block",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

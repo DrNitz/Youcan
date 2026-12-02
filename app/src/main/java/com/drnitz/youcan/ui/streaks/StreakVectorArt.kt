@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.data.repository.StreakRepository
 import com.drnitz.youcan.domain.model.StreakData
@@ -247,7 +247,7 @@ fun YourStatsBentoCard(
 ) {
     val haptic = rememberHapticFeedback()
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp)
     ) {

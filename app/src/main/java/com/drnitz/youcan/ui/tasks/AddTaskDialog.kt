@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -47,9 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drnitz.youcan.domain.model.ScheduleTimeRules
 import com.drnitz.youcan.domain.model.SubTask
 import com.drnitz.youcan.domain.model.TaskPriority
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -71,20 +74,29 @@ fun AddTaskDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val now = remember { LocalDateTime.now() }
+    val defaultWindow = remember(initialDate, now) {
+        if (!initialDate.isAfter(now.toLocalDate())) {
+            ScheduleTimeRules.defaultFutureTimeWindow(now)
+        } else {
+            (9 * 60) to (10 * 60)
+        }
+    }
+
     var scheduleTitle by remember { mutableStateOf("") }
     var categoryLabel by remember { mutableStateOf("General") }
     var selectedDate by remember { mutableStateOf(initialDate) }
     var priority by remember { mutableStateOf(TaskPriority.MEDIUM) }
 
     var hasTimeWindow by remember { mutableStateOf(true) }
-    var startHour by remember { mutableIntStateOf(9) }
-    var startMinute by remember { mutableIntStateOf(0) }
-    var endHour by remember { mutableIntStateOf(10) }
-    var endMinute by remember { mutableIntStateOf(0) }
+    var startHour by remember { mutableIntStateOf(defaultWindow.first / 60) }
+    var startMinute by remember { mutableIntStateOf(defaultWindow.first % 60) }
+    var endHour by remember { mutableIntStateOf(defaultWindow.second / 60) }
+    var endMinute by remember { mutableIntStateOf(defaultWindow.second % 60) }
 
     var hasReminder by remember { mutableStateOf(false) }
-    var reminderHour by remember { mutableIntStateOf(9) }
-    var reminderMinute by remember { mutableIntStateOf(0) }
+    var reminderHour by remember { mutableIntStateOf(defaultWindow.first / 60) }
+    var reminderMinute by remember { mutableIntStateOf(defaultWindow.first % 60) }
 
     var subtaskInput by remember { mutableStateOf("") }
     var subtaskMinutes by remember { mutableIntStateOf(30) }
@@ -94,6 +106,7 @@ fun AddTaskDialog(
     var showStartTimePicker by remember { mutableStateOf(false) }
     var showEndTimePicker by remember { mutableStateOf(false) }
     var showReminderTimePicker by remember { mutableStateOf(false) }
+    var showPastWarningDialog by remember { mutableStateOf(false) }
 
     val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy") }
 
@@ -105,6 +118,71 @@ fun AddTaskDialog(
             else -> h24
         }
         return String.format("%d:%02d %s", displayHour, m, amPm)
+    }
+
+    val sMinCurrent = if (hasTimeWindow) startHour * 60 + startMinute else null
+    val remHourCurrent = if (hasReminder) reminderHour else null
+    val remMinCurrent = if (hasReminder) reminderMinute else null
+    val isAddingPastTime = ScheduleTimeRules.isPastForNewSchedule(
+        date = selectedDate,
+        startMinuteOfDay = sMinCurrent,
+        reminderHour = remHourCurrent,
+        reminderMinute = remMinCurrent
+    )
+
+    fun commitSchedule() {
+        val sMin = if (hasTimeWindow) startHour * 60 + startMinute else null
+        val eMin = if (hasTimeWindow) endHour * 60 + endMinute else null
+        val duration = when {
+            sMin != null && eMin != null && eMin > sMin -> eMin - sMin
+            subtasks.any { it.durationMinutes > 0 } -> subtasks.sumOf { it.durationMinutes }
+            else -> 30
+        }
+        onConfirm(
+            scheduleTitle.trim(),
+            selectedDate,
+            duration,
+            hasReminder,
+            if (hasReminder) reminderHour else null,
+            if (hasReminder) reminderMinute else null,
+            priority,
+            duration,
+            subtasks.toList(),
+            sMin,
+            eMin,
+            categoryLabel
+        )
+        onDismiss()
+    }
+
+    if (showPastWarningDialog) {
+        AlertDialog(
+            onDismissRequest = { showPastWarningDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary
+                )
+            },
+            title = { Text("Past time selected") },
+            text = {
+                Text("You're adding a past time. Do you want to save this schedule anyway?")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showPastWarningDialog = false
+                    commitSchedule()
+                }) {
+                    Text("Save anyway")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPastWarningDialog = false }) {
+                    Text("Change time")
+                }
+            }
+        )
     }
 
     if (showCalendarPicker) {
@@ -416,7 +494,13 @@ fun AddTaskDialog(
                             }
                             Switch(
                                 checked = hasReminder,
-                                onCheckedChange = { hasReminder = it }
+                                onCheckedChange = { enabled ->
+                                    hasReminder = enabled
+                                    if (enabled && hasTimeWindow) {
+                                        reminderHour = startHour
+                                        reminderMinute = startMinute
+                                    }
+                                }
                             )
                         }
 
@@ -431,7 +515,7 @@ fun AddTaskDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Alert at: ${formatClock(reminderHour, reminderMinute)}",
+                                    text = "Alert at: ${formatClock(reminderHour, reminderMinute)} (also in Reminders)",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -444,34 +528,43 @@ fun AddTaskDialog(
                         }
                     }
                 }
+
+                if (isAddingPastTime) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "You're adding a past time",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     if (scheduleTitle.isNotBlank()) {
-                        val sMin = if (hasTimeWindow) startHour * 60 + startMinute else null
-                        val eMin = if (hasTimeWindow) endHour * 60 + endMinute else null
-                        val duration = when {
-                            sMin != null && eMin != null && eMin > sMin -> eMin - sMin
-                            subtasks.any { it.durationMinutes > 0 } -> subtasks.sumOf { it.durationMinutes }
-                            else -> 30
+                        if (isAddingPastTime) {
+                            showPastWarningDialog = true
+                        } else {
+                            commitSchedule()
                         }
-                        onConfirm(
-                            scheduleTitle.trim(),
-                            selectedDate,
-                            duration,
-                            hasReminder,
-                            if (hasReminder) reminderHour else null,
-                            if (hasReminder) reminderMinute else null,
-                            priority,
-                            duration,
-                            subtasks.toList(),
-                            sMin,
-                            eMin,
-                            categoryLabel
-                        )
-                        onDismiss()
                     }
                 },
                 enabled = scheduleTitle.isNotBlank()

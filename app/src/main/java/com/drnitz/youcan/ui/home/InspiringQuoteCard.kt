@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drnitz.youcan.core.designsystem.MinTouchTargetBox
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.Quote
+import kotlinx.coroutines.delay
 
 /**
  * Attractive, eye-catching Inspiring Wisdom Card.
@@ -81,6 +84,13 @@ fun InspiringQuoteCard(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "HeartScale"
     )
+
+    LaunchedEffect(isHeartPressed) {
+        if (isHeartPressed) {
+            delay(160)
+            isHeartPressed = false
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -160,34 +170,34 @@ fun InspiringQuoteCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Shuffle / Next Quote Button
-                        IconButton(
+                        MinTouchTargetBox(
                             onClick = {
                                 haptic.lightClick()
                                 onRotateQuote()
                             },
-                            modifier = Modifier.size(32.dp)
+                            clipShape = CircleShape
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = "Next Quote",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
                         // Favorite Heart Button
-                        IconButton(
+                        MinTouchTargetBox(
                             onClick = {
                                 haptic.toggleCheck()
                                 isHeartPressed = true
                                 onToggleFavorite()
                             },
-                            modifier = Modifier.size(32.dp)
+                            clipShape = CircleShape
                         ) {
                             Icon(
                                 imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = if (isFavorite) "Favorited" else "Favorite",
-                                tint = if (isFavorite) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                 modifier = Modifier
                                     .size(18.dp)
                                     .scale(heartScale)
@@ -211,7 +221,7 @@ fun InspiringQuoteCard(
                         Text(
                             text = "“${targetQuote.text}”",
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = FontFamily.SansSerif,
+                                fontFamily = FontFamily.Serif,
                                 fontStyle = FontStyle.Italic,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 15.sp,
@@ -232,13 +242,16 @@ fun InspiringQuoteCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "— ${targetQuote.author}",
+                                text = "- ${targetQuote.author}",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = FontFamily.SansSerif,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp
                                 ),
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
 
                             Text(

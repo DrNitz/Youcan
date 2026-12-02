@@ -228,7 +228,8 @@ fun CyberHudClock(
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 2.sp
+                    letterSpacing = 2.sp,
+                    fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )

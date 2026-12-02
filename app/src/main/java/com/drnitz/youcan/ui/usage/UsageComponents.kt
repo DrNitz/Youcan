@@ -3,7 +3,6 @@ package com.drnitz.youcan.ui.usage
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.util.LruCache
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -59,7 +58,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,8 +67,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -80,10 +76,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
 import com.drnitz.youcan.core.designsystem.components.ConcentricActivityRingsCanvas
 import com.drnitz.youcan.core.designsystem.components.ConcentricRingSpec
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
+import com.drnitz.youcan.core.util.rememberAppIconBitmap
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.AppUsageCategory
 import com.drnitz.youcan.domain.model.AppUsageInfo
@@ -91,27 +87,6 @@ import com.drnitz.youcan.domain.model.HourlyUsageStat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-
-private object AppIconCache {
-    private val cache = LruCache<String, ImageBitmap>(120)
-    private val missing = mutableSetOf<String>()
-
-    fun get(pkg: String): ImageBitmap? = synchronized(this) { cache.get(pkg) }
-    fun isMissing(pkg: String): Boolean = synchronized(this) { missing.contains(pkg) }
-
-    fun put(pkg: String, bitmap: ImageBitmap) {
-        synchronized(this) {
-            missing.remove(pkg)
-            cache.put(pkg, bitmap)
-        }
-    }
-
-    fun markMissing(pkg: String) {
-        synchronized(this) { missing.add(pkg) }
-    }
-}
 
 internal fun formatUsageDurationMillis(millis: Long): String {
     val totalMinutes = millis / 60_000L
@@ -142,23 +117,7 @@ fun AppLogoBadge(
     size: Dp = 44.dp,
     cornerRadius: Dp = 12.dp
 ) {
-    val context = LocalContext.current
-    val cachedInitial = remember(packageName) { AppIconCache.get(packageName) }
-    val iconBitmap by produceState<ImageBitmap?>(initialValue = cachedInitial, key1 = packageName) {
-        if (value != null || AppIconCache.isMissing(packageName)) return@produceState
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching {
-                val drawable = context.packageManager.getApplicationIcon(packageName)
-                drawable.toBitmap(width = 96, height = 96).asImageBitmap()
-            }.getOrNull()
-        }
-        if (loaded != null) {
-            AppIconCache.put(packageName, loaded)
-            value = loaded
-        } else {
-            AppIconCache.markMissing(packageName)
-        }
-    }
+    val iconBitmap = rememberAppIconBitmap(packageName = packageName, iconSizePx = 96)
 
     val shape = RoundedCornerShape(cornerRadius)
     Box(
@@ -263,7 +222,7 @@ fun UsagePermissionBanner(
     onGrantClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp)
     ) {
@@ -383,7 +342,7 @@ fun FocusDistractionRatioCard(
         )
     )
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp)
     ) {
@@ -606,7 +565,7 @@ fun HourlyUsageCanvasHistogram(
         }?.coerceAtLeast(15) ?: 60
     }
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp)
     ) {
@@ -906,7 +865,7 @@ fun AppUsageCard(
         label = "usage_bar_color"
     )
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         onClick = {

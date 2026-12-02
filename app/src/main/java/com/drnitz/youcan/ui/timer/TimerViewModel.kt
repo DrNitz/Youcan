@@ -3,16 +3,11 @@ package com.drnitz.youcan.ui.timer
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.drnitz.youcan.data.preferences.AmbientSoundType
 import com.drnitz.youcan.data.preferences.AppPreferences
 import com.drnitz.youcan.data.preferences.ClockStyle
 import com.drnitz.youcan.data.preferences.PomodoroTheme
 import com.drnitz.youcan.data.preferences.UserPreferences
-import com.drnitz.youcan.data.repository.CountdownRepository
-import com.drnitz.youcan.data.repository.PlanRepository
-import com.drnitz.youcan.domain.model.CountdownItem
 import com.drnitz.youcan.domain.model.QuoteCategory
-import com.drnitz.youcan.domain.model.TaskItem
 import com.drnitz.youcan.domain.model.TimerSnapshot
 import com.drnitz.youcan.service.timer.FocusTimerService
 import com.drnitz.youcan.service.timer.TimerStateManager
@@ -20,15 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 class TimerViewModel(
-    private val preferences: AppPreferences,
-    private val planRepo: PlanRepository? = null,
-    private val countdownRepo: CountdownRepository? = null
+    private val preferences: AppPreferences
 ) : ViewModel() {
 
     val snapshot: StateFlow<TimerSnapshot> = TimerStateManager.snapshot
@@ -37,18 +28,6 @@ class TimerViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = UserPreferences()
-    )
-
-    val todayTasks: StateFlow<List<TaskItem>> = (planRepo?.getPlansForDay(LocalDate.now()) ?: flowOf(emptyList())).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
-
-    val nearestCountdown: StateFlow<CountdownItem?> = (countdownRepo?.observeNearestCountdown() ?: flowOf(null)).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = null
     )
 
     private val _isDetailsRevealed = MutableStateFlow(false)
@@ -114,24 +93,6 @@ class TimerViewModel(
         }
     }
 
-    fun setStudyRoomMode(enabled: Boolean) {
-        viewModelScope.launch {
-            preferences.setStudyRoomMode(enabled)
-        }
-    }
-
-    fun setDeskLampOn(enabled: Boolean) {
-        viewModelScope.launch {
-            preferences.setDeskLampOn(enabled)
-        }
-    }
-
-    fun setAmbientSound(type: AmbientSoundType, volume: Float? = null) {
-        viewModelScope.launch {
-            preferences.setAmbientSound(type, volume)
-        }
-    }
-
     fun updateFocusDuration(minutes: Int) {
         viewModelScope.launch {
             val current = userPreferences.value
@@ -141,23 +102,6 @@ class TimerViewModel(
                 longBreak = current.longBreakMinutes,
                 cycles = current.cyclesBeforeLongBreak
             )
-        }
-    }
-
-    fun toggleTask(task: TaskItem) {
-        planRepo?.let { repo ->
-            viewModelScope.launch {
-                repo.togglePlanCompletion(task)
-            }
-        }
-    }
-
-    fun addQuickTask(text: String) {
-        if (text.isBlank()) return
-        planRepo?.let { repo ->
-            viewModelScope.launch {
-                repo.addTask(LocalDate.now(), text.trim())
-            }
         }
     }
 }

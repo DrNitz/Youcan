@@ -25,32 +25,50 @@ object WhisperLib {
  * single dedicated native worker dispatcher.
  */
 class WhisperContext private constructor(private var ptr: Long) {
-    private val dispatcher = Executors.newSingleThreadExecutor { runnable ->
+    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "whisper-native").apply { isDaemon = true }
-    }.asCoroutineDispatcher()
+    }
+    private val dispatcher = executor.asCoroutineDispatcher()
 
     suspend fun transcribe(audioData: FloatArray): String = withContext(dispatcher) {
-        check(ptr != 0L) { "WhisperContext has been released" }
+        check(!released.get() && ptr != 0L) { "WhisperContext has been released" }
         val threads = preferredThreadCount()
         val raw = WhisperLib.fullTranscribe(ptr, threads, audioData)
             ?: throw IllegalStateException("Whisper failed to transcribe audio")
         sanitizeWhisperTranscript(raw)
     }
 
-    suspend fun release() = withContext(dispatcher) {
-        if (ptr != 0L) {
-            WhisperLib.freeContext(ptr)
-            ptr = 0L
+    suspend fun release() {
+        if (!released.compareAndSet(false, true)) return
+        try {
+            withContext(dispatcher) {
+                if (ptr != 0L) {
+                    WhisperLib.freeContext(ptr)
+                    ptr = 0L
+                }
+            }
+        } finally {
+            executor.shutdown()
         }
     }
 
     fun releaseBlocking() {
-        val current = ptr
-        if (current != 0L) {
-            ptr = 0L
-            WhisperLib.freeContext(current)
+        if (!released.compareAndSet(false, true)) return
+        // Enqueue native free onto the single-thread executor before shutdown so it
+        // never runs concurrently with an in-flight fullTranscribe call or blocks Main.
+        try {
+            executor.execute {
+                if (ptr != 0L) {
+                    WhisperLib.freeContext(ptr)
+                    ptr = 0L
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Executor already shutting down
+        } finally {
+            executor.shutdown()
         }
-        dispatcher.close()
     }
 
     companion object {

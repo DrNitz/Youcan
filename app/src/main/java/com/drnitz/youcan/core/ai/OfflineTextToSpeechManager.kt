@@ -14,6 +14,9 @@ class OfflineTextToSpeechManager(context: Context) : TextToSpeech.OnInitListener
     private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
 
+    @Volatile
+    private var isShutDown = false
+
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
 
@@ -25,6 +28,12 @@ class OfflineTextToSpeechManager(context: Context) : TextToSpeech.OnInitListener
     }
 
     override fun onInit(status: Int) {
+        if (isShutDown) {
+            runCatching { tts?.shutdown() }
+            tts = null
+            _isReady.value = false
+            return
+        }
         if (status == TextToSpeech.SUCCESS) {
             val engine = tts ?: return
             val preferredLocale = Locale.US
@@ -54,14 +63,14 @@ class OfflineTextToSpeechManager(context: Context) : TextToSpeech.OnInitListener
                 }
             })
 
-            _isReady.value = true
+            _isReady.value = !isShutDown
         } else {
             _isReady.value = false
         }
     }
 
     fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
-        if (!_isReady.value || text.isBlank()) return
+        if (isShutDown || !_isReady.value || text.isBlank()) return
         val utteranceId = UUID.randomUUID().toString()
         _isSpeaking.value = true
         tts?.speak(text, queueMode, null, utteranceId)
@@ -73,6 +82,7 @@ class OfflineTextToSpeechManager(context: Context) : TextToSpeech.OnInitListener
     }
 
     fun shutdown() {
+        isShutDown = true
         stop()
         try {
             tts?.shutdown()

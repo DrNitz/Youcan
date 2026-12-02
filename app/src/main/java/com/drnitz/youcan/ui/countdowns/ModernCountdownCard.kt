@@ -52,13 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.core.designsystem.MinTouchTargetBox
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
-import com.drnitz.youcan.core.designsystem.components.PinTactileButton
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
+import com.drnitz.youcan.core.designsystem.components.TactileButton
 import com.drnitz.youcan.core.util.WidgetPinningHelper
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.CountdownItem
 import com.drnitz.youcan.domain.model.CountdownTimeCalculator
-import com.drnitz.youcan.ui.navigation.LucideIcons
+import com.drnitz.youcan.ui.navigation.AppIcons
 import com.drnitz.youcan.widget.CountdownWidgetReceiver
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -109,9 +109,9 @@ fun ModernCountdownCard(
         else -> Color(0xFFEF4444)
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "CardAlertPulse")
-    val pulseAlpha by if (isCrimsonAlert) {
-        pulseTransition.animateFloat(
+    val pulseAlpha = if (isCrimsonAlert) {
+        val pulseTransition = rememberInfiniteTransition(label = "CardAlertPulse")
+        val anim by pulseTransition.animateFloat(
             initialValue = 0.4f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
@@ -120,8 +120,9 @@ fun ModernCountdownCard(
             ),
             label = "CardPulseAlpha"
         )
+        anim
     } else {
-        rememberUpdatedState(1f)
+        1f
     }
 
     val baseline = if (countdown.createdAtEpochMillis in 1 until countdown.targetEpochMillis) {
@@ -139,7 +140,7 @@ fun ModernCountdownCard(
             .format(DateTimeFormatter.ofPattern("MMM d, yyyy • h:mm a"))
     }
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier
             .fillMaxWidth()
             .then(
@@ -248,7 +249,7 @@ fun ModernCountdownCard(
                         modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
-                            imageVector = LucideIcons.Pin,
+                            imageVector = AppIcons.Pin,
                             contentDescription = "Pin Widget",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                             modifier = Modifier.size(16.dp)
@@ -271,7 +272,7 @@ fun ModernCountdownCard(
                         modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
-                            imageVector = LucideIcons.Share2,
+                            imageVector = AppIcons.Share2,
                             contentDescription = "Share",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                             modifier = Modifier.size(16.dp)
@@ -286,7 +287,7 @@ fun ModernCountdownCard(
                         modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
-                            imageVector = LucideIcons.Trash2,
+                            imageVector = AppIcons.Trash2,
                             contentDescription = "Delete",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(16.dp)
@@ -480,7 +481,7 @@ fun ModernCountdownCard(
                         }
                     }
 
-                    PinTactileButton(
+                    TactileButton(
                         onClick = {
                             haptic.success()
                             onStartFocus(countdown.activeFocusTag)
@@ -491,7 +492,7 @@ fun ModernCountdownCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = LucideIcons.Play,
+                            imageVector = AppIcons.Play,
                             contentDescription = null,
                             modifier = Modifier.size(12.dp)
                         )

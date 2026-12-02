@@ -26,9 +26,12 @@ interface ReminderDao {
     @Query("SELECT * FROM study_reminders ORDER BY hour ASC, minute ASC")
     suspend fun getAllRemindersSync(): List<StudyReminderEntity>
 
-    @Query("SELECT * FROM study_reminders WHERE isEnabled = 1")
+    @Query("SELECT * FROM study_reminders WHERE isEnabled = 1 AND isCompleted = 0")
     suspend fun getEnabledRemindersSync(): List<StudyReminderEntity>
 
     @Query("SELECT * FROM study_reminders WHERE id = :id LIMIT 1")
     suspend fun getReminderById(id: Long): StudyReminderEntity?
+
+    @Query("SELECT * FROM study_reminders WHERE linkedPlanId = :planId LIMIT 1")
+    suspend fun getReminderByLinkedPlanId(planId: Long): StudyReminderEntity?
 }

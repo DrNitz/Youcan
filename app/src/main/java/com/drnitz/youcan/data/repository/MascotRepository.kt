@@ -7,7 +7,9 @@ import com.drnitz.youcan.R
 import com.drnitz.youcan.data.local.dao.MascotDao
 import com.drnitz.youcan.data.local.entity.MascotEntity
 import com.drnitz.youcan.data.preferences.AppPreferences
+import com.drnitz.youcan.domain.model.MascotCustomMessageCodec
 import com.drnitz.youcan.domain.model.MascotItem
+import com.drnitz.youcan.domain.model.MascotPrebuiltAssets
 import com.drnitz.youcan.domain.model.MascotRelationship
 import com.drnitz.youcan.domain.model.MascotTone
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +17,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -24,6 +28,7 @@ class MascotRepository(
     private val mascotDao: MascotDao,
     private val preferences: AppPreferences
 ) {
+    private val seedMutex = Mutex()
     private val mascotDir: File
         get() = File(context.filesDir, "mascots").apply { if (!exists()) mkdirs() }
 
@@ -42,27 +47,69 @@ class MascotRepository(
         }
 
     suspend fun ensurePrebuiltSeeded(): MascotItem = withContext(Dispatchers.IO) {
-        val existing = mascotDao.getPrebuiltSync()
-        if (existing != null) return@withContext existing.toDomain()
+        seedMutex.withLock {
+            val all = mascotDao.getAllSync()
+            val existingCoach = all.firstOrNull { it.isPrebuilt && it.imagePath != MascotPrebuiltAssets.CAT_URI }
+            val coachId = if (existingCoach != null) {
+                existingCoach.id
+            } else {
+                mascotDao.insert(
+                    MascotEntity(
+                        id = 1L,
+                        name = "Dr. Focus",
+                        relationshipId = MascotRelationship.PREBUILT.id,
+                        toneId = MascotTone.WARM.id,
+                        customLine = "",
+                        imagePath = null,
+                        thumbPath = null,
+                        isPrebuilt = true,
+                        stickerOutlineEnabled = false,
+                        createdAtMillis = 0L
+                    )
+                )
+            }
 
-        val seeded = MascotEntity(
-            id = 1L,
-            name = "Dr. Focus",
-            relationshipId = MascotRelationship.PREBUILT.id,
-            toneId = MascotTone.WARM.id,
-            customLine = "",
-            imagePath = null,
-            thumbPath = null,
-            isPrebuilt = true,
-            stickerOutlineEnabled = false,
-            createdAtMillis = 0L
-        )
-        val insertedId = mascotDao.insert(seeded)
-        val prefs = preferences.userPreferencesFlow.first()
-        if (prefs.selectedMascotId <= 0L) {
-            preferences.setSelectedMascotId(insertedId)
+            val existingCat = all.firstOrNull { it.isPrebuilt && it.imagePath == MascotPrebuiltAssets.CAT_URI }
+            val legacyCatPresets = setOf(
+                "Paws off {app}! Wrap up {topic} so we can chill later.",
+                "Hey! Eyes back on {topic}. {app} can wait.",
+                "Finish {topic} first, treats and playtime after!"
+            )
+            val catEntity = if (existingCat != null) {
+                if (existingCat.customLine.trim() in legacyCatPresets) {
+                    val cleanedCat = existingCat.copy(customLine = "")
+                    mascotDao.update(cleanedCat)
+                    cleanedCat
+                } else {
+                    existingCat
+                }
+            } else {
+                val seededCat = MascotEntity(
+                    name = "Mochi",
+                    relationshipId = MascotRelationship.PET.id,
+                    toneId = MascotTone.PLAYFUL.id,
+                    customLine = "",
+                    imagePath = MascotPrebuiltAssets.CAT_URI,
+                    thumbPath = MascotPrebuiltAssets.CAT_URI,
+                    isPrebuilt = true,
+                    stickerOutlineEnabled = false,
+                    createdAtMillis = 1L
+                )
+                val newCatId = mascotDao.insert(seededCat)
+                // First time Mochi is added, activate it if user hasn't picked a custom mascot yet
+                val prefs = preferences.userPreferencesFlow.first()
+                if (prefs.selectedMascotId <= 1L) {
+                    preferences.setSelectedMascotId(newCatId)
+                }
+                seededCat.copy(id = newCatId)
+            }
+
+            val prefs = preferences.userPreferencesFlow.first()
+            if (prefs.selectedMascotId <= 0L) {
+                preferences.setSelectedMascotId(catEntity.id.coerceAtLeast(coachId))
+            }
+            catEntity.toDomain()
         }
-        seeded.copy(id = insertedId).toDomain()
     }
 
     suspend fun getActiveMascotSync(): MascotItem = withContext(Dispatchers.IO) {
@@ -81,7 +128,7 @@ class MascotRepository(
         name: String,
         relationship: MascotRelationship,
         tone: MascotTone,
-        customLine: String,
+        customMessages: List<String>,
         fullBitmap: Bitmap,
         thumbBitmap: Bitmap,
         stickerOutlineEnabled: Boolean
@@ -97,11 +144,12 @@ class MascotRepository(
             thumbBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
 
+        val encodedCustom = MascotCustomMessageCodec.encode(customMessages)
         val entity = MascotEntity(
             name = name.trim().ifEmpty { relationship.defaultName },
             relationshipId = relationship.id,
             toneId = tone.id,
-            customLine = customLine.trim(),
+            customLine = encodedCustom,
             imagePath = fullFile.absolutePath,
             thumbPath = thumbFile.absolutePath,
             isPrebuilt = false,
@@ -118,7 +166,7 @@ class MascotRepository(
         name: String,
         relationship: MascotRelationship,
         tone: MascotTone,
-        customLine: String
+        customMessages: List<String>
     ) = withContext(Dispatchers.IO) {
         val existing = mascotDao.getByIdSync(id) ?: return@withContext
         mascotDao.update(
@@ -126,7 +174,7 @@ class MascotRepository(
                 name = name.trim().ifEmpty { existing.name },
                 relationshipId = if (existing.isPrebuilt) existing.relationshipId else relationship.id,
                 toneId = tone.id,
-                customLine = customLine.trim()
+                customLine = MascotCustomMessageCodec.encode(customMessages)
             )
         )
     }
@@ -148,10 +196,13 @@ class MascotRepository(
     fun loadNotificationThumbnailSync(mascot: MascotItem): Bitmap? {
         return runCatching {
             val path = mascot.thumbPath ?: mascot.imagePath
-            val raw = if (!path.isNullOrBlank() && File(path).exists()) {
-                BitmapFactory.decodeFile(path)
-            } else {
-                BitmapFactory.decodeResource(context.resources, R.drawable.mascot_prebuilt_coach)
+            val raw = when {
+                mascot.imagePath == MascotPrebuiltAssets.CAT_URI ->
+                    BitmapFactory.decodeResource(context.resources, R.drawable.mascot_prebuilt_cat)
+                !path.isNullOrBlank() && !path.startsWith("prebuilt://") && File(path).exists() ->
+                    BitmapFactory.decodeFile(path)
+                else ->
+                    BitmapFactory.decodeResource(context.resources, R.drawable.mascot_prebuilt_coach)
             } ?: return@runCatching null
 
             if (raw.width <= 128 && raw.height <= 128) raw
@@ -174,6 +225,19 @@ class MascotRepository(
             stickerOutlineEnabled = false,
             createdAtMillis = 0L
         )
+
+        fun defaultPrebuiltCatMascot(): MascotItem = MascotItem(
+            id = 2L,
+            name = "Mochi",
+            relationship = MascotRelationship.PET,
+            tone = MascotTone.PLAYFUL,
+            customLine = "",
+            imagePath = MascotPrebuiltAssets.CAT_URI,
+            thumbPath = MascotPrebuiltAssets.CAT_URI,
+            isPrebuilt = true,
+            stickerOutlineEnabled = false,
+            createdAtMillis = 1L
+        )
     }
 }
 
@@ -183,6 +247,7 @@ private fun MascotEntity.toDomain(): MascotItem = MascotItem(
     relationship = MascotRelationship.fromId(relationshipId),
     tone = MascotTone.fromId(toneId),
     customLine = customLine,
+    customMessages = MascotCustomMessageCodec.decode(customLine),
     imagePath = imagePath,
     thumbPath = thumbPath,
     isPrebuilt = isPrebuilt,

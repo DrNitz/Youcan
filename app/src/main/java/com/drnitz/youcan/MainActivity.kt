@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Widgets
 import com.drnitz.youcan.core.designsystem.AppWindowWidthClass
+import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
 import com.drnitz.youcan.core.designsystem.rememberWindowWidthClass
 import com.drnitz.youcan.core.util.WidgetPinningHelper
 import androidx.compose.animation.AnimatedContent
@@ -115,6 +116,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -147,10 +149,9 @@ import com.drnitz.youcan.ui.mascot.MascotCreatorSheet
 import com.drnitz.youcan.ui.mascot.MascotOnboardingDialog
 import com.drnitz.youcan.ui.mascot.MascotStudioScreen
 import com.drnitz.youcan.ui.mascot.MascotViewModel
-import com.drnitz.youcan.ui.navigation.AstryxFloatingNavBar
+import com.drnitz.youcan.ui.navigation.AppIcons
 import com.drnitz.youcan.ui.navigation.DynamicHorizonCapsule
 import com.drnitz.youcan.ui.navigation.ExpandableSideBar
-import com.drnitz.youcan.ui.navigation.LucideIcons
 import com.drnitz.youcan.ui.navigation.QuickActionHubSheet
 import com.drnitz.youcan.ui.navigation.SideBarCollapsedWidth
 import com.drnitz.youcan.ui.reminders.AddReminderDialog
@@ -171,18 +172,18 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 enum class AppDestination(val title: String, val icon: ImageVector) {
-    HOME("Home", LucideIcons.House),
-    TIMER("Focus", LucideIcons.Timer),
-    STREAKS("Streaks", LucideIcons.Flame),
-    COUNTDOWNS("Countdowns", LucideIcons.CalendarDays),
-    ANALYTICS("Analytics", LucideIcons.ChartColumn),
-    TASKS("Schedule", LucideIcons.CircleCheckBig),
-    USAGE("Usage", LucideIcons.Smartphone),
+    HOME("Home", AppIcons.House),
+    TIMER("Focus", AppIcons.Timer),
+    STREAKS("Streaks", AppIcons.Flame),
+    COUNTDOWNS("Countdowns", AppIcons.CalendarDays),
+    ANALYTICS("Analytics", AppIcons.ChartColumn),
+    TASKS("Schedule", AppIcons.CircleCheckBig),
+    USAGE("Usage", AppIcons.Smartphone),
     BLOCKER("Focus Shield", Icons.Rounded.Security),
     MASCOTS("Mascots", Icons.Rounded.Face),
-    WIDGET_STUDIO("Widget Studio", LucideIcons.LayoutGrid),
-    SETTINGS("Settings", LucideIcons.Settings),
-    MORE("More", LucideIcons.Ellipsis)
+    WIDGET_STUDIO("Widget Studio", AppIcons.LayoutGrid),
+    SETTINGS("Settings", AppIcons.Settings),
+    MORE("More", AppIcons.Ellipsis)
 }
 
 class MainActivity : ComponentActivity() {
@@ -581,8 +582,8 @@ fun MainAppScaffold(
                             onAddCountdown = { title, targetMillis, subject, offsets, dailyTargetMins, phases ->
                                 homeVm.addCountdown(title, targetMillis, subject, offsets, dailyTargetMins, phases)
                             },
-                            onAddReminder = { title, hour, minute, days ->
-                                homeVm.addReminder(title, hour, minute, days)
+                            onAddReminder = { title, hour, minute, days, oneOffDate ->
+                                homeVm.addReminder(title, hour, minute, days, oneOffDate)
                             },
                             onCopyPlanToTomorrow = { homeVm.copyPlanToTomorrow() },
                             quoteCategory = userPreferences.quoteCategory,
@@ -730,16 +731,35 @@ fun MainAppScaffold(
                                 tasksVm.addSubTaskToSchedule(task, title, mins)
                             },
                             onMoveSubTaskToTomorrow = { task, subTaskId ->
-                                tasksVm.moveSubTaskToTomorrow(task, subTaskId)
+                                tasksVm.moveSubTaskToDate(task, subTaskId, task.date.plusDays(1))
                             },
                             onContinueScheduleToTomorrow = { task ->
-                                tasksVm.continueScheduleToTomorrow(task)
+                                tasksVm.continueScheduleToDate(task, task.date.plusDays(1))
+                            },
+                            onRescheduleSameDayTime = { task, sMin, eMin, remH, remM ->
+                                tasksVm.rescheduleTaskTime(task, sMin, eMin, remH, remM)
+                            },
+                            onContinueScheduleToDate = { task, targetDate ->
+                                tasksVm.continueScheduleToDate(task, targetDate)
+                            },
+                            onRevertScheduleMove = { task, sMin, eMin, hasOverride, remH, remM ->
+                                tasksVm.revertScheduleMove(task, sMin, eMin, hasOverride, remH, remM)
+                            },
+                            onUndoSourceScheduleMove = { task, sMin, eMin, hasOverride, remH, remM ->
+                                tasksVm.undoMoveFromSourceSchedule(task, sMin, eMin, hasOverride, remH, remM)
+                            },
+                            onRevertSubTaskMove = { task, subId, sMin, eMin, hasOverride ->
+                                tasksVm.revertSubTaskMove(task, subId, sMin, eMin, hasOverride)
                             },
                             reminders = reminders,
                             onToggleReminder = { item, isEnabled -> tasksVm.toggleReminder(item, isEnabled) },
                             onDeleteReminder = { item -> tasksVm.deleteReminder(item) },
-                            onAddReminder = { title, hour, minute, daysOfWeek ->
-                                tasksVm.addReminder(title, hour, minute, daysOfWeek)
+                            onAddReminder = { title, hour, minute, daysOfWeek, oneOffDate ->
+                                tasksVm.addReminder(title, hour, minute, daysOfWeek, oneOffDate)
+                            },
+                            onToggleReminderCompleted = { item -> tasksVm.toggleReminderCompletion(item) },
+                            onRescheduleReminder = { item, title, hour, minute, daysOfWeek, oneOffDate ->
+                                tasksVm.rescheduleReminder(item, title, hour, minute, daysOfWeek, oneOffDate)
                             },
                             initialTab = requestedTasksTab
                         )
@@ -896,39 +916,12 @@ fun MainAppScaffold(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = barInset)
-            ) {
-                CompositionLocalProvider(
-                    LocalContentColor provides MaterialTheme.colorScheme.onBackground
-                ) {
-                    ContentArea()
-                }
-            }
-
-            // Dim only the content area; the bar stays fully interactive above it.
-            AnimatedVisibility(
-                visible = sideBarExpanded && !isFocusScreensaverActive,
-                enter = fadeIn(tween(160)),
-                exit = fadeOut(tween(160))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.3f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { sideBarExpanded = false }
-                )
-            }
-
+            // Compose navigation chrome before content (with zIndex) so keyboard/TalkBack traversal reaches nav first
             AnimatedVisibility(
                 visible = !isFocusScreensaverActive,
                 enter = slideInHorizontally { -it } + fadeIn(),
-                exit = slideOutHorizontally { -it } + fadeOut()
+                exit = slideOutHorizontally { -it } + fadeOut(),
+                modifier = Modifier.zIndex(2f)
             ) {
                 ExpandableSideBar(
                     items = visibleItems,
@@ -960,6 +953,36 @@ fun MainAppScaffold(
                     }
                 )
             }
+
+            // Dim only the content area; the bar stays fully interactive above it.
+            AnimatedVisibility(
+                visible = sideBarExpanded && !isFocusScreensaverActive,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(160)),
+                modifier = Modifier.zIndex(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.3f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { sideBarExpanded = false }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = barInset)
+            ) {
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground
+                ) {
+                    ContentArea()
+                }
+            }
         }
     } else {
         // Compact Phone Layout: Pure Edge-to-Edge Minimalist Interface with Unified Hub FAB
@@ -970,20 +993,14 @@ fun MainAppScaffold(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                CompositionLocalProvider(
-                    LocalContentColor provides MaterialTheme.colorScheme.onBackground
-                ) {
-                    ContentArea()
-                }
-            }
-
+            // Compose floating Hub & Voice bar before content (with zIndex) for predictable focus traversal
             AnimatedVisibility(
                 visible = showFab,
                 enter = scaleIn() + fadeIn(),
                 exit = scaleOut() + fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(1f)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp)
@@ -1039,6 +1056,14 @@ fun MainAppScaffold(
                             )
                         }
                     }
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground
+                ) {
+                    ContentArea()
                 }
             }
         }
@@ -1111,8 +1136,8 @@ fun MainAppScaffold(
         val tasksVm: TasksViewModel = viewModel(factory = viewModelFactory)
         AddReminderDialog(
             onDismiss = { showQuickAddReminderDialog = false },
-            onSave = { title, hour, minute, daysOfWeek ->
-                tasksVm.addReminder(title, hour, minute, daysOfWeek)
+            onSave = { title, hour, minute, daysOfWeek, oneOffDate ->
+                tasksVm.addReminder(title, hour, minute, daysOfWeek, oneOffDate)
                 showQuickAddReminderDialog = false
             }
         )
@@ -1229,21 +1254,29 @@ fun MoreHubScreen(
     onSelect: (AppDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val widthClass = rememberWindowWidthClass()
+    val bottomClearance = rememberBottomOverlayClearance()
+    val columns = when (widthClass) {
+        AppWindowWidthClass.COMPACT -> 1
+        AppWindowWidthClass.MEDIUM -> 2
+        AppWindowWidthClass.EXPANDED -> 3
+    }
+
     val items = listOf(
-        Triple(AppDestination.COUNTDOWNS, "Deadlines, exams, and milestone targets", LucideIcons.CalendarDays),
-        Triple(AppDestination.ANALYTICS, "Weekly trends, distribution, and peak focus hours", LucideIcons.ChartColumn),
-        Triple(AppDestination.USAGE, "Screen time awareness and distracting apps insight", LucideIcons.Smartphone),
+        Triple(AppDestination.COUNTDOWNS, "Deadlines, exams, and milestone targets", AppIcons.CalendarDays),
+        Triple(AppDestination.ANALYTICS, "Weekly trends, distribution, and peak focus hours", AppIcons.ChartColumn),
+        Triple(AppDestination.USAGE, "Screen time awareness and distracting apps insight", AppIcons.Smartphone),
         Triple(AppDestination.BLOCKER, "Mindful distraction shield and app blocking over social apps", Icons.Rounded.Security),
         Triple(AppDestination.MASCOTS, "Prebuilt coach or ONNX cartoon mascot from your own photo", Icons.Rounded.Face),
-        Triple(AppDestination.WIDGET_STUDIO, "Design live widgets, themes, and home screen pinning", LucideIcons.LayoutGrid),
-        Triple(AppDestination.SETTINGS, "Timer intervals, ambient sound, theme, and offline JSON backup", LucideIcons.Settings)
+        Triple(AppDestination.WIDGET_STUDIO, "Design live widgets, themes, and home screen pinning", AppIcons.LayoutGrid),
+        Triple(AppDestination.SETTINGS, "Timer intervals, theme presets, and offline JSON backup", AppIcons.Settings)
     )
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1261,57 +1294,95 @@ fun MoreHubScreen(
             }
         }
 
-        items(items, key = { it.first.name }) { (dest, desc, icon) ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable { onSelect(dest) },
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ) {
+        if (columns == 1) {
+            items(items, key = { it.first.name }) { (dest, desc, icon) ->
+                MoreHubToolCard(
+                    dest = dest,
+                    desc = desc,
+                    icon = icon,
+                    onSelect = onSelect,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            items(items.chunked(columns)) { rowItems ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                    for ((dest, desc, icon) in rowItems) {
+                        MoreHubToolCard(
+                            dest = dest,
+                            desc = desc,
+                            icon = icon,
+                            onSelect = onSelect,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = dest.title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = desc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    repeat(columns - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MoreHubToolCard(
+    dest: AppDestination,
+    desc: String,
+    icon: ImageVector,
+    onSelect: (AppDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onSelect(dest) },
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = dest.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

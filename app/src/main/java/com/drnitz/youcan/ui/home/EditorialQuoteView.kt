@@ -116,14 +116,17 @@ fun EditorialQuoteView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "— ${targetQuote.author}",
+                            text = "- ${targetQuote.author}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.SansSerif,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.5.sp,
                                 letterSpacing = 0.2.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                         )
 
                         Row(

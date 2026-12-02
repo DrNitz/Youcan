@@ -35,18 +35,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drnitz.youcan.core.designsystem.AppWindowWidthClass
 import com.drnitz.youcan.core.designsystem.components.LiquidTabs
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
-import com.drnitz.youcan.core.designsystem.components.PinTabItem
-import com.drnitz.youcan.core.designsystem.components.PinTactileButton
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
+import com.drnitz.youcan.core.designsystem.components.LiquidTabItem
+import com.drnitz.youcan.core.designsystem.components.TactileButton
+import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
+import com.drnitz.youcan.core.designsystem.rememberWindowWidthClass
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.CountdownItem
 import com.drnitz.youcan.domain.model.CountdownPhaseItem
 import com.drnitz.youcan.domain.model.CountdownRoadmapEngine
 import com.drnitz.youcan.domain.model.CountdownTimeCalculator
-import com.drnitz.youcan.ui.navigation.LucideIcons
+import com.drnitz.youcan.ui.navigation.AppIcons
 
 @Composable
 fun CountdownsScreen(
@@ -97,21 +101,21 @@ fun CountdownsScreen(
 
     val countdownTabs = remember(sortedCountdowns.size, upcomingCountdowns.size, urgentCountdowns.size, passedCountdowns.size) {
         listOf(
-            PinTabItem(
+            LiquidTabItem(
                 title = "All",
                 count = sortedCountdowns.size
             ),
-            PinTabItem(
+            LiquidTabItem(
                 title = "Urgent",
-                icon = LucideIcons.Flame,
+                icon = AppIcons.Flame,
                 count = urgentCountdowns.size
             ),
-            PinTabItem(
+            LiquidTabItem(
                 title = "Upcoming",
-                icon = LucideIcons.CalendarDays,
+                icon = AppIcons.CalendarDays,
                 count = upcomingCountdowns.size
             ),
-            PinTabItem(
+            LiquidTabItem(
                 title = "Archive ★",
                 count = passedCountdowns.size
             )
@@ -127,10 +131,13 @@ fun CountdownsScreen(
         }
     }
 
+    val widthClass = rememberWindowWidthClass()
+    val bottomClearance = rememberBottomOverlayClearance()
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomClearance),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
@@ -138,7 +145,7 @@ fun CountdownsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -147,10 +154,13 @@ fun CountdownsScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
 
-                    PinTactileButton(
+                    TactileButton(
                         onClick = {
                             haptic.lightClick()
                             showAddDialog = true
@@ -161,7 +171,7 @@ fun CountdownsScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Icon(
-                            imageVector = LucideIcons.Plus,
+                            imageVector = AppIcons.Plus,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp)
                         )
@@ -176,7 +186,7 @@ fun CountdownsScreen(
 
             if (sortedCountdowns.isEmpty()) {
                 item {
-                    PinSoftCard(
+                    YoucanCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(22.dp)
                     ) {
@@ -203,7 +213,7 @@ fun CountdownsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             )
                             Spacer(modifier = Modifier.height(18.dp))
-                            PinTactileButton(
+                            TactileButton(
                                 onClick = {
                                     haptic.lightClick()
                                     showAddDialog = true
@@ -213,7 +223,7 @@ fun CountdownsScreen(
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ) {
                                 Icon(
-                                    imageVector = LucideIcons.Plus,
+                                    imageVector = AppIcons.Plus,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -249,7 +259,7 @@ fun CountdownsScreen(
                         val archivedStars = passedCountdowns.sumOf { it.earnedStarsCount }
                         val archivedMinutes = passedCountdowns.sumOf { it.totalFocusedMinutes }
                         item {
-                            PinSoftCard(
+                            YoucanCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(18.dp)
                             ) {
@@ -287,7 +297,7 @@ fun CountdownsScreen(
 
                     if (filteredCountdowns.isEmpty()) {
                         item {
-                            PinSoftCard(
+                            YoucanCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(20.dp)
                             ) {
@@ -305,7 +315,7 @@ fun CountdownsScreen(
                                 }
                             }
                         }
-                    } else {
+                    } else if (widthClass == AppWindowWidthClass.COMPACT) {
                         items(filteredCountdowns, key = { it.id }) { item ->
                             ModernCountdownCard(
                                 countdown = item,
@@ -316,6 +326,30 @@ fun CountdownsScreen(
                                 } else null,
                                 onToggleReminderOffset = onToggleReminderOffset
                             )
+                        }
+                    } else {
+                        items(filteredCountdowns.chunked(2)) { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                for (item in pair) {
+                                    ModernCountdownCard(
+                                        countdown = item,
+                                        onDelete = { onDeleteCountdown(item) },
+                                        onStartFocus = { subject -> onStartFocus?.invoke(subject) },
+                                        onEdit = if (onUpdateCountdown != null) {
+                                            { editingCountdown = item }
+                                        } else null,
+                                        onToggleReminderOffset = onToggleReminderOffset,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }

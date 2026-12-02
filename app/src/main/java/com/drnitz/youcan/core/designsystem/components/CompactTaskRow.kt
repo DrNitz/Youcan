@@ -1,11 +1,8 @@
 package com.drnitz.youcan.core.designsystem.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,25 +44,45 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.DailyPlanItem
+import com.drnitz.youcan.domain.model.ScheduleTimeRules
 import com.drnitz.youcan.domain.model.TaskPriority
+import java.time.LocalDateTime
+import java.util.Locale
 
 /**
- * PinUI-inspired Borderless Compact Task Item.
- *
- * Strips out heavy card bounding boxes in favor of breathable rows,
- * tactile spring check ring, and inline focus starter.
+ * Compact borderless task row with check ring, priority badge, and inline focus action.
  */
 @Composable
-fun PinCompactTaskRow(
+fun CompactTaskRow(
     task: DailyPlanItem,
     onToggle: (DailyPlanItem) -> Unit,
     onDelete: (DailyPlanItem) -> Unit,
     onFocus: ((DailyPlanItem) -> Unit)? = null,
+    now: LocalDateTime = LocalDateTime.now(),
     modifier: Modifier = Modifier
 ) {
     val haptic = rememberHapticFeedback()
-    val isDone = task.isCompleted
+    val isDone = task.isEffectivelyDone
+    val isMissed = ScheduleTimeRules.isTaskMissed(task, now)
     val durationMins = if (task.estimatedMinutes > 0) task.estimatedMinutes else task.targetMinutes
+    val scheduledTimeLabel = remember(task.startMinuteOfDay, task.hasReminder, task.reminderHour, task.reminderMinute) {
+        val m = task.startMinuteOfDay ?: if (task.hasReminder && task.reminderHour != null && task.reminderMinute != null) {
+            task.reminderHour * 60 + task.reminderMinute
+        } else {
+            null
+        }
+        m?.let {
+            val h24 = (it / 60).coerceIn(0, 23)
+            val min = (it % 60).coerceIn(0, 59)
+            val suffix = if (h24 >= 12) "PM" else "AM"
+            val h12 = when {
+                h24 == 0 -> 12
+                h24 > 12 -> h24 - 12
+                else -> h24
+            }
+            String.format(Locale.getDefault(), "%d:%02d %s", h12, min, suffix)
+        }
+    }
 
     val scaleAnim by animateFloatAsState(
         targetValue = if (isDone) 1.08f else 1.0f,
@@ -75,6 +93,7 @@ fun PinCompactTaskRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable {
                 if (isDone) haptic.lightClick() else haptic.success()
@@ -83,7 +102,6 @@ fun PinCompactTaskRow(
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Tactile Check Ring
         Box(
             modifier = Modifier
                 .size(24.dp)
@@ -113,7 +131,6 @@ fun PinCompactTaskRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Task Content
         Column(
             modifier = Modifier.weight(1f)
         ) {
@@ -130,8 +147,7 @@ fun PinCompactTaskRow(
                 overflow = TextOverflow.Ellipsis
             )
 
-            // Metadata Row: Duration chip / priority tag
-            val hasMeta = durationMins > 0 || task.priority == TaskPriority.HIGH
+            val hasMeta = durationMins > 0 || task.priority == TaskPriority.HIGH || scheduledTimeLabel != null || isMissed
 
             if (hasMeta && !isDone) {
                 Spacer(modifier = Modifier.height(3.dp))
@@ -139,12 +155,47 @@ fun PinCompactTaskRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (isMissed) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "Missed",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+
+                    if (scheduledTimeLabel != null) {
+                        Text(
+                            text = scheduledTimeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (isMissed) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            }
+                        )
+                    }
+
                     if (durationMins > 0) {
                         Text(
                             text = "${durationMins}m",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
@@ -173,9 +224,8 @@ fun PinCompactTaskRow(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        // Quick Focus 1-Tap Play CTA (only when not done)
         if (!isDone && onFocus != null) {
-            PinTactileButton(
+            TactileButton(
                 onClick = {
                     haptic.success()
                     onFocus(task)
@@ -193,25 +243,28 @@ fun PinCompactTaskRow(
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "${if (durationMins > 0) durationMins else 25}m",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
         }
 
-        // Lightweight Delete Action
         IconButton(
             onClick = {
                 haptic.lightClick()
                 onDelete(task)
             },
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.DeleteOutline,
                 contentDescription = "Delete task",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.size(16.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(18.dp)
             )
         }
     }

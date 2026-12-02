@@ -43,7 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.drnitz.youcan.core.designsystem.components.PinSoftCard
+import com.drnitz.youcan.core.designsystem.components.YoucanCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -129,7 +129,7 @@ fun MotivationalQuoteCard(
         label = "quote_refresh_spin"
     )
 
-    PinSoftCard(
+    YoucanCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp)
     ) {

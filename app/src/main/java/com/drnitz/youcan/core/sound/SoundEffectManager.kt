@@ -49,28 +49,44 @@ class SoundEffectManager(private val context: Context) {
     }
 
     private fun playTone() {
-        try {
-            val notificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val ringtone = RingtoneManager.getRingtone(context, notificationUri)
-            if (ringtone != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    ringtone.audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                }
-                ringtone.play()
-            } else {
-                // Fallback to ToneGenerator
-                val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 80)
-                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
-            }
-        } catch (_: Exception) {
+        val toneExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "sound-effect-tone").apply { isDaemon = true }
+        }
+        toneExecutor.execute {
             try {
-                val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 80)
-                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
+                val notificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val ringtone = RingtoneManager.getRingtone(context, notificationUri)
+                if (ringtone != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        ringtone.audioAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    }
+                    ringtone.play()
+                } else {
+                    playBeepFallback()
+                }
             } catch (_: Exception) {
-                // Audio unavailable
+                playBeepFallback()
+            } finally {
+                toneExecutor.shutdown()
+            }
+        }
+    }
+
+    private fun playBeepFallback() {
+        var toneGen: ToneGenerator? = null
+        try {
+            toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 80)
+            toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
+            Thread.sleep(450L)
+        } catch (_: Exception) {
+            // Audio unavailable
+        } finally {
+            try {
+                toneGen?.release()
+            } catch (_: Exception) {
             }
         }
     }
