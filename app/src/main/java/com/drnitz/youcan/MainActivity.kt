@@ -1125,6 +1125,7 @@ fun MainAppScaffold(
                         },
                         isFocusTimerRunning = isFocusTimerRunning,
                         focusSecondsRemaining = timerSnapshot.remainingSeconds,
+                        focusTotalSeconds = timerSnapshot.totalSeconds,
                         currentStreak = streakData.currentStreak,
                         modifier = Modifier.weight(1f, fill = false)
                     )

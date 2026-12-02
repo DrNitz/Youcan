@@ -16,8 +16,20 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -38,13 +50,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,12 +69,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drnitz.youcan.core.designsystem.components.MiniProgressRing
+import com.drnitz.youcan.core.designsystem.components.OverlayActionCircle
+import com.drnitz.youcan.core.designsystem.components.PillProgressTrack
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -745,31 +760,62 @@ object BlockOverlayManager {
                     owner.attach(this)
                     setContent {
                         var secsLeft by remember { mutableIntStateOf(durationSeconds) }
+                        var visible by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
+                            visible = true
                             while (secsLeft > 0) {
                                 delay(1000L)
                                 secsLeft--
                             }
+                        }
+                        val progress = if (durationSeconds > 0) {
+                            secsLeft.toFloat() / durationSeconds.toFloat()
+                        } else {
+                            0f
                         }
                         YoucanTheme(
                             darkTheme = darkTheme,
                             amoled = amoledMode,
                             pomodoroTheme = pomodoroTheme
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                            AnimatedVisibility(
+                                visible = visible,
+                                enter = fadeIn(tween(180)) +
+                                    slideInVertically(
+                                        initialOffsetY = { it / 2 },
+                                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                                    ) +
+                                    scaleIn(initialScale = 0.9f)
                             ) {
-                                Text(
-                                    text = "Tap X to close $appName · ${secsLeft}s",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                                    shadowElevation = 6.dp
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                                    ) {
+                                        MiniProgressRing(
+                                            progress = progress,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f),
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Text(
+                                            text = "Tap X to close $appName · ${secsLeft}s",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -923,7 +969,14 @@ private fun FloatingAwarenessPillContent(
     if (snapshot.mode == FloatingAwarenessMode.HIDDEN) return
 
     var isExpanded by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var appeared by remember { mutableStateOf(false) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val expandedWidth = (LocalConfiguration.current.screenWidthDp - 32).coerceIn(196, 218).dp
+
+    LaunchedEffect(Unit) {
+        appeared = true
+    }
 
     LaunchedEffect(snapshot.mode, snapshot.startedAtMillis, snapshot.untilEpochMillis) {
         while (true) {
@@ -941,200 +994,258 @@ private fun FloatingAwarenessPillContent(
     val timeFormatted = SocialAwarenessTracker.formatMmSs(displaySeconds)
     val isUrgent = isBreakMode && displaySeconds <= 15
 
-    val badgeAccent = when {
-        isUrgent -> MaterialTheme.colorScheme.error
-        isBreakMode -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.tertiary
-    }
-    val containerColor = if (isUrgent) {
-        MaterialTheme.colorScheme.errorContainer
+    val ringProgress = if (isBreakMode && snapshot.totalDurationSeconds > 0) {
+        (displaySeconds.toFloat() / snapshot.totalDurationSeconds.toFloat()).coerceIn(0f, 1f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f)
-    }
-    val contentColor = if (isUrgent) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
+        ((displaySeconds % 60).toFloat() / 60f).coerceIn(0f, 1f)
     }
 
-    Surface(
-        shape = RoundedCornerShape(if (isExpanded) 20.dp else 999.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(
-            width = 1.2.dp,
-            color = if (isUrgent) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            }
+    val badgeAccent by animateColorAsState(
+        targetValue = when {
+            isUrgent -> MaterialTheme.colorScheme.error
+            isBreakMode -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.tertiary
+        },
+        animationSpec = tween(220),
+        label = "awareness_accent"
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (isUrgent) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f)
+        },
+        animationSpec = tween(220),
+        label = "awareness_container"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isUrgent) {
+            MaterialTheme.colorScheme.onErrorContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(220),
+        label = "awareness_content"
+    )
+
+    val enterScale by animateFloatAsState(
+        targetValue = when {
+            !appeared -> 0.90f
+            isDragging -> 1.03f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
         ),
+        label = "awareness_scale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = tween(150),
+        label = "awareness_alpha"
+    )
+
+    val borderColor = when {
+        isUrgent -> MaterialTheme.colorScheme.error
+        isExpanded -> badgeAccent.copy(alpha = 0.5f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    }
+
+    // 4.dp headroom keeps scale lift unclipped; snap() SizeTransform avoids WindowManager relayout thrash.
+    Box(
         modifier = Modifier
+            .padding(4.dp)
+            .graphicsLayer {
+                scaleX = enterScale
+                scaleY = enterScale
+                alpha = enterAlpha
+            }
             .pointerInput(Unit) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    onDrag(dragAmount.x, dragAmount.y)
-                }
+                detectDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDrag(dragAmount.x, dragAmount.y)
+                    }
+                )
             }
     ) {
-        AnimatedContent(
-            targetState = isExpanded,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "awareness_pill_expand"
-        ) { expanded ->
-            if (!expanded) {
-                val metaText = if (isBreakMode) {
-                    "#${snapshot.breakPassesToday.coerceAtLeast(1)}"
-                } else {
-                    "${snapshot.appOpenCountToday.coerceAtLeast(1)}x"
-                }
-                Row(
-                    modifier = Modifier
-                        .clickable { isExpanded = true }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(badgeAccent)
-                    )
-                    Text(
-                        text = snapshot.shortBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        color = badgeAccent
-                    )
-                    Text(
-                        text = timeFormatted,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = contentColor
-                    )
-                    Text(
-                        text = metaText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = contentColor.copy(alpha = 0.72f)
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .width(214.dp)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+        Surface(
+            shape = RoundedCornerShape(if (isExpanded) 18.dp else 999.dp),
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = 4.dp,
+            shadowElevation = if (isDragging) 10.dp else 6.dp,
+            border = BorderStroke(1.dp, borderColor)
+        ) {
+            AnimatedContent(
+                targetState = isExpanded,
+                transitionSpec = {
+                    (fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = tween(150, easing = FastOutSlowInEasing)
+                    )) togetherWith (fadeOut(tween(80)) + scaleOut(targetScale = 0.96f)) using
+                        SizeTransform(clip = false) { _, _ -> snap() }
+                },
+                label = "awareness_pill_expand"
+            ) { expanded ->
+                if (!expanded) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .clickable { isExpanded = true }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
+                        MiniProgressRing(
+                            progress = ringProgress,
+                            color = badgeAccent,
+                            trackColor = contentColor.copy(alpha = 0.16f),
+                            modifier = Modifier.size(13.dp),
+                            strokeWidth = 2.dp
+                        )
                         Text(
-                            text = if (isBreakMode) "Break Pass · ${snapshot.appName}" else "Social Timer · ${snapshot.appName}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = badgeAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            text = snapshot.shortBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            ),
+                            color = badgeAccent
                         )
-                        IconButton(
-                            onClick = { isExpanded = false },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Collapse",
-                                tint = contentColor.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = timeFormatted,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = contentColor
-                    )
-
-                    if (isBreakMode && snapshot.totalDurationSeconds > 0) {
-                        val fraction = (displaySeconds.toFloat() / snapshot.totalDurationSeconds.toFloat()).coerceIn(0f, 1f)
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape),
-                            color = badgeAccent,
-                            trackColor = contentColor.copy(alpha = 0.16f)
+                        Text(
+                            text = timeFormatted,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = contentColor
                         )
                     }
-
-                    val statsLine = if (isBreakMode) {
-                        val totalBreakMins = (snapshot.totalBreakSecondsToday + 59) / 60
-                        "Break #${snapshot.breakPassesToday} today · ${totalBreakMins}m granted"
-                    } else {
-                        val minsToday = snapshot.totalSocialSecondsToday / 60
-                        "Opened ${snapshot.appOpenCountToday}x today · ${minsToday}m active"
-                    }
-                    Text(
-                        text = statsLine,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = contentColor.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    if (isBreakMode) {
-                        Button(
-                            onClick = onEndBreak,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth()
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .width(expandedWidth)
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Lock Shield Now",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                text = if (isBreakMode) "Break · ${snapshot.appName}" else "Timer · ${snapshot.appName}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = badgeAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OverlayActionCircle(
+                                size = 30.dp,
+                                backgroundColor = contentColor.copy(alpha = 0.08f),
+                                onClick = { isExpanded = false }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                    contentDescription = "Collapse",
+                                    tint = contentColor.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        val statsLine = if (isBreakMode) {
+                            val totalBreakMins = (snapshot.totalBreakSecondsToday + 59) / 60
+                            "Pass #${snapshot.breakPassesToday} · ${totalBreakMins}m"
+                        } else {
+                            val minsToday = snapshot.totalSocialSecondsToday / 60
+                            "${snapshot.appOpenCountToday}x · ${minsToday}m"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Text(
+                                text = timeFormatted,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = contentColor
+                            )
+                            Text(
+                                text = statsLine,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = contentColor.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    } else {
-                        Button(
-                            onClick = onDismissPill,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Hide Pill",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+
+                        if (isBreakMode && snapshot.totalDurationSeconds > 0) {
+                            PillProgressTrack(
+                                progress = ringProgress,
+                                color = badgeAccent,
+                                trackColor = contentColor.copy(alpha = 0.16f),
+                                height = 4.dp
                             )
+                        }
+
+                        if (isBreakMode) {
+                            Button(
+                                onClick = onEndBreak,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Lock Shield Now",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = onDismissPill,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(36.dp)
+                            ) {
+                                Text(
+                                    text = "Hide Pill",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
                         }
                     }
                 }
