@@ -15,21 +15,56 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -44,13 +79,25 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.drnitz.youcan.core.designsystem.YoucanTheme
 import com.drnitz.youcan.core.util.PermissionHelper
+import com.drnitz.youcan.data.local.YoucanDatabase
+import com.drnitz.youcan.data.local.entity.BreakPassEntity
 import com.drnitz.youcan.data.preferences.PomodoroTheme
 import com.drnitz.youcan.data.preferences.ThemeStyle
 import com.drnitz.youcan.domain.model.MascotItem
+import com.drnitz.youcan.service.blocker.FloatingAwarenessMode
+import com.drnitz.youcan.service.blocker.FloatingAwarenessSnapshot
+import com.drnitz.youcan.service.blocker.SocialAwarenessStore
+import com.drnitz.youcan.service.blocker.SocialAwarenessTracker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Dedicated lifecycle host for overlay compose views rendered outside of Activities.
@@ -93,6 +140,7 @@ private data class BlockOverlayUiState(
     val showQuote: Boolean,
     val allowEmergencyPass: Boolean,
     val emergencyPassMinutes: Int,
+    val floatingBreakTimerEnabled: Boolean,
     val isFloatingWindow: Boolean,
     val canGrantCloseGrace: Boolean,
     val mascot: MascotItem?,
@@ -117,6 +165,27 @@ object BlockOverlayManager {
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var closeGracePillView: View? = null
     private var closeGraceLifecycleOwner: OverlayLifecycleOwner? = null
+    private var awarenessPillView: View? = null
+    private var awarenessPillLayoutParams: WindowManager.LayoutParams? = null
+    private var awarenessLifecycleOwner: OverlayLifecycleOwner? = null
+    private var awarenessDarkThemeOverride: Boolean? = null
+    private var awarenessAmoledMode: Boolean = false
+    private var awarenessPomodoroTheme: PomodoroTheme = PomodoroTheme.EMBER_INK
+    private var awarenessThemeStyle: ThemeStyle = ThemeStyle.CLAYMORPHISM
+    private var savedAwarenessX: Int = 24
+    private var savedAwarenessY: Int = 140
+    private val trackerLock = Any()
+    private val socialTracker = SocialAwarenessTracker()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val dbScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob())
+    @Volatile
+    private var activeBreakAppContext: Context? = null
+    @Volatile
+    private var activeBreakRecordId: Long? = null
+    @Volatile
+    private var activeBreakStartedAtMillis: Long = 0L
+    @Volatile
+    private var activeBreakGrantedSeconds: Int = 0
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -170,11 +239,140 @@ object BlockOverlayManager {
         }
     }
 
-    fun grantEmergencyPass(durationSeconds: Long = 60L) {
-        lastExplicitDismissPackage = currentPackage
-        lastExplicitDismissEpochMillis = System.currentTimeMillis()
-        emergencyPassUntilEpochMillis = System.currentTimeMillis() + (durationSeconds * 1000L)
+    fun grantEmergencyPass(
+        durationSeconds: Long = 60L,
+        appContext: Context? = null,
+        packageName: String? = currentPackage,
+        appName: String? = _uiState.value?.appName,
+        showFloatingPill: Boolean = true,
+        darkThemeOverride: Boolean? = _uiState.value?.darkThemeOverride,
+        amoledMode: Boolean = _uiState.value?.amoledMode ?: false,
+        pomodoroTheme: PomodoroTheme = _uiState.value?.pomodoroTheme ?: PomodoroTheme.EMBER_INK,
+        themeStyle: ThemeStyle = _uiState.value?.themeStyle ?: ThemeStyle.CLAYMORPHISM
+    ) {
+        val resolvedPkg = packageName ?: currentPackage ?: ""
+        val resolvedName = appName ?: _uiState.value?.appName
+            ?: SocialAwarenessTracker.resolveSocialAppLabel(resolvedPkg)
+            ?: "Break"
+        val safeDuration = durationSeconds.coerceAtLeast(1L)
+        val now = System.currentTimeMillis()
+        lastExplicitDismissPackage = resolvedPkg.ifBlank { currentPackage }
+        lastExplicitDismissEpochMillis = now
+        emergencyPassUntilEpochMillis = now + (safeDuration * 1000L)
+
+        val snapshot = synchronized(trackerLock) {
+            socialTracker.startBreakPass(
+                packageName = resolvedPkg,
+                appName = resolvedName,
+                durationSeconds = safeDuration.toInt(),
+                nowMillis = now
+            )
+        }
+        SocialAwarenessStore.publish(snapshot)
+
+        if (appContext != null) {
+            val safeCtx = appContext.applicationContext
+            activeBreakAppContext = safeCtx
+            activeBreakStartedAtMillis = now
+            activeBreakGrantedSeconds = safeDuration.toInt()
+            dbScope.launch {
+                runCatching {
+                    val insertedId = YoucanDatabase.getInstance(safeCtx).breakPassDao().insertBreakPass(
+                        BreakPassEntity(
+                            packageName = resolvedPkg,
+                            appName = resolvedName,
+                            startedAtMillis = now,
+                            endedAtMillis = now + safeDuration * 1000L,
+                            grantedSeconds = safeDuration.toInt(),
+                            actualSeconds = safeDuration.toInt(),
+                            endedEarly = false
+                        )
+                    )
+                    activeBreakRecordId = insertedId
+                }
+            }
+        }
+
+        if (appContext != null && showFloatingPill && PermissionHelper.hasOverlayPermission(appContext)) {
+            awarenessDarkThemeOverride = darkThemeOverride
+            awarenessAmoledMode = amoledMode
+            awarenessPomodoroTheme = pomodoroTheme
+            awarenessThemeStyle = themeStyle
+            showOrUpdateAwarenessPill(appContext.applicationContext)
+        }
         hide()
+    }
+
+    fun cancelEmergencyPass() {
+        val now = System.currentTimeMillis()
+        emergencyPassUntilEpochMillis = 0L
+        val ctx = activeBreakAppContext
+        val started = activeBreakStartedAtMillis
+        val granted = activeBreakGrantedSeconds
+        if (ctx != null && started > 0L && granted > 0) {
+            val elapsed = ((now - started) / 1000L).toInt().coerceIn(1, granted)
+            dbScope.launch {
+                val recordId = activeBreakRecordId
+                if (recordId != null) {
+                    runCatching {
+                        YoucanDatabase.getInstance(ctx).breakPassDao().finalizeBreakPass(
+                            id = recordId,
+                            endedAtMillis = now,
+                            actualSeconds = elapsed,
+                            endedEarly = elapsed < granted
+                        )
+                    }
+                }
+                activeBreakRecordId = null
+            }
+        }
+        val snapshot = synchronized(trackerLock) {
+            socialTracker.endBreakPass(nowMillis = now)
+        }
+        SocialAwarenessStore.publish(snapshot)
+        hideAwarenessPill()
+    }
+
+    fun syncForegroundAwareness(
+        context: Context,
+        foregroundPackage: String?,
+        foregroundAppName: String?,
+        shouldShowPill: Boolean,
+        darkThemeOverride: Boolean?,
+        amoledMode: Boolean,
+        pomodoroTheme: PomodoroTheme,
+        themeStyle: ThemeStyle
+    ): FloatingAwarenessSnapshot {
+        val now = System.currentTimeMillis()
+        val snap = synchronized(trackerLock) {
+            socialTracker.updateForegroundApp(
+                foregroundPackage = foregroundPackage,
+                foregroundAppName = foregroundAppName,
+                nowMillis = now
+            )
+        }
+        SocialAwarenessStore.publish(snap)
+
+        val inSelfApp = foregroundPackage == context.packageName
+        if (shouldShowPill &&
+            !_isShowing.value &&
+            !inSelfApp &&
+            snap.mode != FloatingAwarenessMode.HIDDEN &&
+            PermissionHelper.hasOverlayPermission(context)
+        ) {
+            awarenessDarkThemeOverride = darkThemeOverride
+            awarenessAmoledMode = amoledMode
+            awarenessPomodoroTheme = pomodoroTheme
+            awarenessThemeStyle = themeStyle
+            showOrUpdateAwarenessPill(context.applicationContext)
+        } else if (!shouldShowPill || _isShowing.value || inSelfApp || snap.mode == FloatingAwarenessMode.HIDDEN) {
+            hideAwarenessPill()
+        }
+        return snap
+    }
+
+    fun hideAwarenessPill() {
+        mainHandler.post { removeAwarenessPillInternal() }
     }
 
     fun dismissByUser() {
@@ -233,6 +431,7 @@ object BlockOverlayManager {
         showQuote: Boolean = true,
         allowEmergencyPass: Boolean = true,
         emergencyPassMinutes: Int = 1,
+        floatingBreakTimerEnabled: Boolean = true,
         isFloatingWindow: Boolean = false,
         mascot: MascotItem? = null,
         darkThemeOverride: Boolean? = null,
@@ -255,6 +454,7 @@ object BlockOverlayManager {
             showQuote = showQuote,
             allowEmergencyPass = allowEmergencyPass,
             emergencyPassMinutes = breakMins,
+            floatingBreakTimerEnabled = floatingBreakTimerEnabled,
             isFloatingWindow = isFloatingWindow,
             canGrantCloseGrace = canGrantCloseWindowGrace(),
             mascot = mascot,
@@ -352,7 +552,31 @@ object BlockOverlayManager {
                                     )
                                 },
                                 onEmergencyPassGranted = {
-                                    grantEmergencyPass(durationSeconds = s.emergencyPassMinutes * 60L)
+                                    grantEmergencyPass(
+                                        durationSeconds = s.emergencyPassMinutes * 60L,
+                                        appContext = appContext,
+                                        packageName = s.packageName,
+                                        appName = s.appName,
+                                        showFloatingPill = s.floatingBreakTimerEnabled,
+                                        darkThemeOverride = s.darkThemeOverride,
+                                        amoledMode = s.amoledMode,
+                                        pomodoroTheme = s.pomodoroTheme,
+                                        themeStyle = s.themeStyle
+                                    )
+                                },
+                                onEmergencyPassWithMinutes = { selectedMinutes ->
+                                    val clamped = selectedMinutes.coerceIn(1, 5)
+                                    grantEmergencyPass(
+                                        durationSeconds = clamped * 60L,
+                                        appContext = appContext,
+                                        packageName = s.packageName,
+                                        appName = s.appName,
+                                        showFloatingPill = s.floatingBreakTimerEnabled,
+                                        darkThemeOverride = s.darkThemeOverride,
+                                        amoledMode = s.amoledMode,
+                                        pomodoroTheme = s.pomodoroTheme,
+                                        themeStyle = s.themeStyle
+                                    )
                                 },
                                 onDismissOverlay = {
                                     dismissByUser()
@@ -559,6 +783,94 @@ object BlockOverlayManager {
         }
     }
 
+    private fun showOrUpdateAwarenessPill(appContext: Context) {
+        val wm = windowManager ?: (appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager) ?: return
+        windowManager = wm
+
+        mainHandler.post {
+            try {
+                if (awarenessPillView != null) return@post
+
+                val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WindowManager.LayoutParams.TYPE_PHONE
+                }
+
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = savedAwarenessX
+                    y = savedAwarenessY
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+                awarenessPillLayoutParams = lp
+
+                val owner = OverlayLifecycleOwner()
+                awarenessLifecycleOwner = owner
+
+                val pillView = ComposeView(appContext).apply {
+                    owner.attach(this)
+                    setContent {
+                        val snap by SocialAwarenessStore.snapshot.collectAsStateWithLifecycle()
+                        val resolvedDark = awarenessDarkThemeOverride ?: isSystemInDarkTheme()
+                        YoucanTheme(
+                            darkTheme = resolvedDark,
+                            amoled = awarenessAmoledMode,
+                            pomodoroTheme = awarenessPomodoroTheme,
+                            themeStyle = awarenessThemeStyle
+                        ) {
+                            FloatingAwarenessPillContent(
+                                snapshot = snap,
+                                onDrag = { dx, dy ->
+                                    val params = awarenessPillLayoutParams ?: return@FloatingAwarenessPillContent
+                                    params.x += dx.roundToInt()
+                                    params.y += dy.roundToInt()
+                                    savedAwarenessX = params.x
+                                    savedAwarenessY = params.y
+                                    runCatching { windowManager?.updateViewLayout(this, params) }
+                                },
+                                onEndBreak = { cancelEmergencyPass() },
+                                onDismissPill = { hideAwarenessPill() }
+                            )
+                        }
+                    }
+                }
+
+                wm.addView(pillView, lp)
+                awarenessPillView = pillView
+            } catch (_: Exception) {
+                removeAwarenessPillInternal()
+            }
+        }
+    }
+
+    private fun removeAwarenessPillInternal() {
+        try {
+            awarenessPillView?.let { view ->
+                windowManager?.removeViewImmediate(view)
+            }
+        } catch (_: Exception) {
+        } finally {
+            awarenessPillView = null
+            awarenessPillLayoutParams = null
+            awarenessLifecycleOwner?.destroy()
+            awarenessLifecycleOwner = null
+        }
+    }
+
     private fun removeCloseGracePillInternal() {
         try {
             closeGracePillView?.let { view ->
@@ -597,6 +909,236 @@ object BlockOverlayManager {
             shownAtEpochMillis = 0L
             _uiState.value = null
             _isShowing.value = false
+        }
+    }
+}
+
+@Composable
+private fun FloatingAwarenessPillContent(
+    snapshot: FloatingAwarenessSnapshot,
+    onDrag: (dx: Float, dy: Float) -> Unit,
+    onEndBreak: () -> Unit,
+    onDismissPill: () -> Unit
+) {
+    if (snapshot.mode == FloatingAwarenessMode.HIDDEN) return
+
+    var isExpanded by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(snapshot.mode, snapshot.startedAtMillis, snapshot.untilEpochMillis) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val isBreakMode = snapshot.mode == FloatingAwarenessMode.BREAK_COUNTDOWN
+    val displaySeconds = if (isBreakMode) {
+        snapshot.remainingBreakSeconds(nowMillis)
+    } else {
+        snapshot.sessionElapsedSeconds(nowMillis)
+    }
+    val timeFormatted = SocialAwarenessTracker.formatMmSs(displaySeconds)
+    val isUrgent = isBreakMode && displaySeconds <= 15
+
+    val badgeAccent = when {
+        isUrgent -> MaterialTheme.colorScheme.error
+        isBreakMode -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.tertiary
+    }
+    val containerColor = if (isUrgent) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f)
+    }
+    val contentColor = if (isUrgent) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Surface(
+        shape = RoundedCornerShape(if (isExpanded) 20.dp else 999.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(
+            width = 1.2.dp,
+            color = if (isUrgent) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            }
+        ),
+        modifier = Modifier
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount.x, dragAmount.y)
+                }
+            }
+    ) {
+        AnimatedContent(
+            targetState = isExpanded,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "awareness_pill_expand"
+        ) { expanded ->
+            if (!expanded) {
+                val metaText = if (isBreakMode) {
+                    "#${snapshot.breakPassesToday.coerceAtLeast(1)}"
+                } else {
+                    "${snapshot.appOpenCountToday.coerceAtLeast(1)}x"
+                }
+                Row(
+                    modifier = Modifier
+                        .clickable { isExpanded = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(badgeAccent)
+                    )
+                    Text(
+                        text = snapshot.shortBadge,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        color = badgeAccent
+                    )
+                    Text(
+                        text = timeFormatted,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = contentColor
+                    )
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = contentColor.copy(alpha = 0.72f)
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .width(214.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isBreakMode) "Break Pass · ${snapshot.appName}" else "Social Timer · ${snapshot.appName}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = badgeAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { isExpanded = false },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Collapse",
+                                tint = contentColor.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = timeFormatted,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = contentColor
+                    )
+
+                    if (isBreakMode && snapshot.totalDurationSeconds > 0) {
+                        val fraction = (displaySeconds.toFloat() / snapshot.totalDurationSeconds.toFloat()).coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape),
+                            color = badgeAccent,
+                            trackColor = contentColor.copy(alpha = 0.16f)
+                        )
+                    }
+
+                    val statsLine = if (isBreakMode) {
+                        val totalBreakMins = (snapshot.totalBreakSecondsToday + 59) / 60
+                        "Break #${snapshot.breakPassesToday} today · ${totalBreakMins}m granted"
+                    } else {
+                        val minsToday = snapshot.totalSocialSecondsToday / 60
+                        "Opened ${snapshot.appOpenCountToday}x today · ${minsToday}m active"
+                    }
+                    Text(
+                        text = statsLine,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = contentColor.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (isBreakMode) {
+                        Button(
+                            onClick = onEndBreak,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Lock Shield Now",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onDismissPill,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Hide Pill",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

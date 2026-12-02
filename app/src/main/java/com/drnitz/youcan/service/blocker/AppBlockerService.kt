@@ -274,6 +274,7 @@ class AppBlockerService : Service() {
                         if (BlockOverlayManager.isShowing.value) {
                             BlockOverlayManager.hide()
                         }
+                        BlockOverlayManager.hideAwarenessPill()
                         isScreenInteractive.first { it }
                         continue
                     }
@@ -291,6 +292,7 @@ class AppBlockerService : Service() {
                         if (BlockOverlayManager.isShowing.value) {
                             BlockOverlayManager.hide()
                         }
+                        BlockOverlayManager.hideAwarenessPill()
                         delay(1000L)
                         continue
                     }
@@ -301,11 +303,12 @@ class AppBlockerService : Service() {
                             snapshot.phase == TimerPhase.FOCUS
                     val shouldBlockNow = if (userPrefs.blockDuringFocusOnly) isTimerFocusing else true
 
-                    if (!shouldBlockNow) {
+                    if (!shouldBlockNow && !userPrefs.floatingBreakTimerEnabled) {
                         nonBlockedFirstSeenMillis = 0L
                         if (BlockOverlayManager.isShowing.value) {
                             BlockOverlayManager.hide()
                         }
+                        BlockOverlayManager.hideAwarenessPill()
                         delay(1000L)
                         continue
                     }
@@ -323,20 +326,29 @@ class AppBlockerService : Service() {
                         }
                     }
 
-                    val blockedPkg = ForegroundAppTracker.resolveVisibleBlockedPackage(
-                        usageSignal = usageSignal,
-                        fallbackUsagePkg = fallbackPkg,
-                        blockedPackages = cachedBlockedPackages,
-                        homePackages = homePackages,
-                        youcanPackage = packageName,
-                        currentBlockedPackage = BlockOverlayManager.currentPackage,
-                        isOverlayShowing = BlockOverlayManager.isShowing.value,
-                        overlayShownAtMillis = BlockOverlayManager.shownAtEpochMillis,
-                        lastExplicitDismissMillis = BlockOverlayManager.lastExplicitDismissEpochMillis,
-                        closeGracePackage = BlockOverlayManager.closeGracePackage,
-                        closeGraceUntilMillis = BlockOverlayManager.closeGraceUntilMillis,
-                        nowMillis = now
-                    )
+                    val visibleForegroundPkg = usageSignal.lastNonChromeForeground ?: fallbackPkg
+                    val resolvedVisibleName = visibleForegroundPkg?.let { pkg ->
+                        SocialAwarenessTracker.resolveSocialAppLabel(pkg) ?: resolveAppNameCached(pkg)
+                    }
+
+                    val blockedPkg = if (shouldBlockNow) {
+                        ForegroundAppTracker.resolveVisibleBlockedPackage(
+                            usageSignal = usageSignal,
+                            fallbackUsagePkg = fallbackPkg,
+                            blockedPackages = cachedBlockedPackages,
+                            homePackages = homePackages,
+                            youcanPackage = packageName,
+                            currentBlockedPackage = BlockOverlayManager.currentPackage,
+                            isOverlayShowing = BlockOverlayManager.isShowing.value,
+                            overlayShownAtMillis = BlockOverlayManager.shownAtEpochMillis,
+                            lastExplicitDismissMillis = BlockOverlayManager.lastExplicitDismissEpochMillis,
+                            closeGracePackage = BlockOverlayManager.closeGracePackage,
+                            closeGraceUntilMillis = BlockOverlayManager.closeGraceUntilMillis,
+                            nowMillis = now
+                        )
+                    } else {
+                        null
+                    }
 
                     if (blockedPkg != null) {
                         nonBlockedFirstSeenMillis = 0L
@@ -344,7 +356,19 @@ class AppBlockerService : Service() {
                             if (BlockOverlayManager.isShowing.value) {
                                 BlockOverlayManager.hide()
                             }
+                            val blockedAppName = resolveAppNameCached(blockedPkg)
+                            BlockOverlayManager.syncForegroundAwareness(
+                                context = this@AppBlockerService,
+                                foregroundPackage = blockedPkg,
+                                foregroundAppName = blockedAppName,
+                                shouldShowPill = userPrefs.floatingBreakTimerEnabled,
+                                darkThemeOverride = userPrefs.isDarkMode,
+                                amoledMode = userPrefs.amoledModeEnabled,
+                                pomodoroTheme = userPrefs.pomodoroTheme,
+                                themeStyle = userPrefs.themeStyle
+                            )
                         } else {
+                            BlockOverlayManager.hideAwarenessPill()
                             val appName = resolveAppNameCached(blockedPkg)
                             val quote = if (userPrefs.showQuoteOnBlock) {
                                 QuoteProvider.getQuoteForDate()
@@ -375,6 +399,7 @@ class AppBlockerService : Service() {
                                 showQuote = userPrefs.showQuoteOnBlock && quote != null,
                                 allowEmergencyPass = userPrefs.emergencyPassEnabled,
                                 emergencyPassMinutes = userPrefs.emergencyPassMinutes,
+                                floatingBreakTimerEnabled = userPrefs.floatingBreakTimerEnabled,
                                 isFloatingWindow = keepFloatingFlag,
                                 mascot = activeMascot,
                                 darkThemeOverride = userPrefs.isDarkMode,
@@ -401,6 +426,22 @@ class AppBlockerService : Service() {
                         } else {
                             nonBlockedFirstSeenMillis = 0L
                         }
+
+                        val trackedSocialVisible =
+                            userPrefs.floatingBreakTimerEnabled &&
+                                (BlockOverlayManager.isEmergencyPassActive() ||
+                                    SocialAwarenessTracker.isTrackedSocialPackage(visibleForegroundPkg))
+
+                        BlockOverlayManager.syncForegroundAwareness(
+                            context = this@AppBlockerService,
+                            foregroundPackage = visibleForegroundPkg,
+                            foregroundAppName = resolvedVisibleName,
+                            shouldShowPill = trackedSocialVisible,
+                            darkThemeOverride = userPrefs.isDarkMode,
+                            amoledMode = userPrefs.amoledModeEnabled,
+                            pomodoroTheme = userPrefs.pomodoroTheme,
+                            themeStyle = userPrefs.themeStyle
+                        )
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("AppBlockerService", "Error in monitor loop", e)
@@ -442,6 +483,7 @@ class AppBlockerService : Service() {
         monitorJob?.cancel()
         serviceScope.cancel()
         BlockOverlayManager.clearCloseWindowGrace()
+        BlockOverlayManager.hideAwarenessPill()
         BlockOverlayManager.hide()
         super.onDestroy()
     }

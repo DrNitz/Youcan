@@ -57,7 +57,7 @@ class YoucanViewModelFactory(
                 UsageViewModel(app, usageRepo) as T
             }
             modelClass.isAssignableFrom(AnalyticsViewModel::class.java) -> {
-                AnalyticsViewModel(sessionRepo, streakRepo, app.preferences) as T
+                AnalyticsViewModel(sessionRepo, streakRepo, app.preferences, app.database.breakPassDao()) as T
             }
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> {
                 SettingsViewModel(app.preferences, app.backupRepository) as T

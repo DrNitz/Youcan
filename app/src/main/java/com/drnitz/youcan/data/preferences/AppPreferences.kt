@@ -107,6 +107,7 @@ data class UserPreferences(
     val blockDuringFocusOnly: Boolean = false,
     val emergencyPassEnabled: Boolean = true,
     val emergencyPassMinutes: Int = 1,
+    val floatingBreakTimerEnabled: Boolean = true,
     val showQuoteOnBlock: Boolean = true,
     val themeStyle: ThemeStyle = ThemeStyle.CLAYMORPHISM,
     val darkMode: String = "system",
@@ -156,6 +157,7 @@ class AppPreferences(private val context: Context) {
         val BLOCK_DURING_FOCUS_ONLY = booleanPreferencesKey("block_during_focus_only")
         val EMERGENCY_PASS_ENABLED = booleanPreferencesKey("emergency_pass_enabled")
         val EMERGENCY_PASS_MINUTES = intPreferencesKey("emergency_pass_minutes")
+        val FLOATING_BREAK_TIMER = booleanPreferencesKey("floating_break_timer_enabled")
         val SHOW_QUOTE_ON_BLOCK = booleanPreferencesKey("show_quote_on_block")
         val BLOCKER_DEFAULTS_MIGRATED = booleanPreferencesKey("blocker_defaults_migrated_v2")
         val DARK_MODE = stringPreferencesKey("dark_mode")
@@ -209,6 +211,7 @@ class AppPreferences(private val context: Context) {
             blockDuringFocusOnly = prefs[Keys.BLOCK_DURING_FOCUS_ONLY] ?: false,
             emergencyPassEnabled = prefs[Keys.EMERGENCY_PASS_ENABLED] ?: true,
             emergencyPassMinutes = (prefs[Keys.EMERGENCY_PASS_MINUTES] ?: 1).coerceIn(1, 5),
+            floatingBreakTimerEnabled = prefs[Keys.FLOATING_BREAK_TIMER] ?: true,
             showQuoteOnBlock = prefs[Keys.SHOW_QUOTE_ON_BLOCK] ?: true,
             themeStyle = themeStyle,
             darkMode = prefs[Keys.DARK_MODE] ?: "system",
@@ -408,6 +411,12 @@ class AppPreferences(private val context: Context) {
     suspend fun setEmergencyPassMinutes(minutes: Int) {
         context.dataStore.edit { prefs ->
             prefs[Keys.EMERGENCY_PASS_MINUTES] = minutes.coerceIn(1, 5)
+        }
+    }
+
+    suspend fun setFloatingBreakTimerEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FLOATING_BREAK_TIMER] = enabled
         }
     }
 

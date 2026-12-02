@@ -345,6 +345,35 @@ fun AppBlockerScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
+                        // Floating Break & Social Timer Pill toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Floating Break & Social Timer Pill",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Counts down 1-5m break passes and tracks live session time in Instagram, X, Facebook, Threads & TikTok",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = userPrefs.floatingBreakTimerEnabled,
+                                onCheckedChange = {
+                                    haptic.standardClick()
+                                    viewModel.setFloatingBreakTimerEnabled(it)
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
                         // Show Quote toggle
                         Row(
                             modifier = Modifier.fillMaxWidth(),

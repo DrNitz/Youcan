@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.core.designsystem.AppWindowWidthClass
 import com.drnitz.youcan.core.designsystem.rememberBottomOverlayClearance
 import com.drnitz.youcan.core.designsystem.rememberWindowWidthClass
+import com.drnitz.youcan.data.local.entity.BreakPassEntity
 import com.drnitz.youcan.data.local.entity.FocusSessionEntity
 import com.drnitz.youcan.domain.model.StreakData
 import nl.dionsegijn.konfetti.compose.KonfettiView
@@ -52,6 +53,7 @@ import java.util.concurrent.TimeUnit
 fun AnalyticsScreen(
     sessions: List<FocusSessionEntity>,
     streakData: StreakData,
+    breakPasses: List<BreakPassEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val zone = ZoneId.systemDefault()
@@ -327,6 +329,10 @@ fun AnalyticsScreen(
                 item {
                     BestStudyHoursChart(timeSlotMinutes = timeSlotMinutes)
                 }
+            }
+
+            item {
+                BreakPassAnalyticsCard(breakPasses = breakPasses)
             }
 
             item {

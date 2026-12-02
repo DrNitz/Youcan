@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.drnitz.youcan.data.local.entity.BreakPassEntity
 import com.drnitz.youcan.data.local.entity.DailyPlanEntity
 import com.drnitz.youcan.data.local.entity.DistractingAppEntity
 import com.drnitz.youcan.data.local.entity.StreakFreezeEntity
@@ -100,4 +101,27 @@ interface StreakFreezeDao {
 
     @Query("SELECT COUNT(*) FROM streak_freezes WHERE dateEpochDay = :epochDay")
     suspend fun isFrozen(epochDay: Long): Int
+}
+
+@Dao
+interface BreakPassDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBreakPass(entry: BreakPassEntity): Long
+
+    @Query(
+        """
+        UPDATE break_passes
+        SET endedAtMillis = :endedAtMillis,
+            actualSeconds = :actualSeconds,
+            endedEarly = :endedEarly
+        WHERE id = :id
+        """
+    )
+    suspend fun finalizeBreakPass(id: Long, endedAtMillis: Long, actualSeconds: Int, endedEarly: Boolean)
+
+    @Query("SELECT * FROM break_passes ORDER BY startedAtMillis DESC")
+    fun getAllBreakPasses(): Flow<List<BreakPassEntity>>
+
+    @Query("SELECT * FROM break_passes ORDER BY startedAtMillis DESC")
+    suspend fun getAllBreakPassesSync(): List<BreakPassEntity>
 }

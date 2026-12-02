@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -128,6 +130,7 @@ fun BlockOverlayScreen(
     reducedMotionOverride: Boolean = false,
     onRequestCloseFloatingWindow: () -> Unit = {},
     onEmergencyPassGranted: () -> Unit = {},
+    onEmergencyPassWithMinutes: (Int) -> Unit = { _ -> onEmergencyPassGranted() },
     onDismissOverlay: () -> Unit = {}
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -155,6 +158,7 @@ fun BlockOverlayScreen(
             reducedMotionOverride = reducedMotionOverride,
             onRequestCloseFloatingWindow = onRequestCloseFloatingWindow,
             onEmergencyPassGranted = onEmergencyPassGranted,
+            onEmergencyPassWithMinutes = onEmergencyPassWithMinutes,
             onDismissOverlay = onDismissOverlay
         )
     }
@@ -176,6 +180,7 @@ private fun BlockOverlayContent(
     reducedMotionOverride: Boolean,
     onRequestCloseFloatingWindow: () -> Unit,
     onEmergencyPassGranted: () -> Unit,
+    onEmergencyPassWithMinutes: (Int) -> Unit = { _ -> onEmergencyPassGranted() },
     onDismissOverlay: () -> Unit
 ) {
     val context = LocalContext.current
@@ -313,6 +318,7 @@ private fun BlockOverlayContent(
                                 onDismissOverlay()
                             },
                             onEmergencyPassGranted = onEmergencyPassGranted,
+                            onEmergencyPassWithMinutes = onEmergencyPassWithMinutes,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 400.dp)
@@ -382,6 +388,7 @@ private fun BlockOverlayContent(
                             onDismissOverlay()
                         },
                         onEmergencyPassGranted = onEmergencyPassGranted,
+                        onEmergencyPassWithMinutes = onEmergencyPassWithMinutes,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -644,8 +651,22 @@ private fun BlockerActionStack(
     onReturnToStudy: () -> Unit,
     onGoHome: () -> Unit,
     onEmergencyPassGranted: () -> Unit,
+    onEmergencyPassWithMinutes: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var selectedBreakMinutes by remember(emergencyPassMinutes, blockedAppName) {
+        mutableIntStateOf(emergencyPassMinutes.coerceIn(1, 5))
+    }
+    val breakDurations = remember(emergencyPassMinutes) {
+        val base = listOf(1, 2, 5)
+        if (emergencyPassMinutes in 1..5 && emergencyPassMinutes !in base) {
+            (base + emergencyPassMinutes).sorted()
+        } else {
+            base
+        }
+    }
+    val awarenessSnap by com.drnitz.youcan.service.blocker.SocialAwarenessStore.snapshot.collectAsStateWithLifecycle()
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -747,11 +768,56 @@ private fun BlockerActionStack(
         }
 
         if (allowEmergencyPass) {
-            HoldForBreakButton(
-                breakMinutes = emergencyPassMinutes,
-                onHoldCompleted = onEmergencyPassGranted,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (awarenessSnap.breakPassesToday > 0) {
+                            "Break #${awarenessSnap.breakPassesToday + 1} today"
+                        } else {
+                            "Choose break timer"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        breakDurations.forEach { mins ->
+                            val isSelected = selectedBreakMinutes == mins
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedBreakMinutes = mins },
+                                shape = CircleShape,
+                                label = {
+                                    Text(
+                                        text = "${mins}m",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                HoldForBreakButton(
+                    breakMinutes = selectedBreakMinutes,
+                    onHoldCompleted = { onEmergencyPassWithMinutes(selectedBreakMinutes) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

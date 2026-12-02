@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.drnitz.youcan.data.local.dao.BreakPassDao
 import com.drnitz.youcan.data.local.dao.CountdownDao
 import com.drnitz.youcan.data.local.dao.DailyPlanDao
 import com.drnitz.youcan.data.local.dao.DistractingAppDao
@@ -15,6 +16,7 @@ import com.drnitz.youcan.data.local.dao.ReminderDao
 import com.drnitz.youcan.data.local.dao.SessionDao
 import com.drnitz.youcan.data.local.dao.StreakFreezeDao
 import com.drnitz.youcan.data.local.dao.UserMantraDao
+import com.drnitz.youcan.data.local.entity.BreakPassEntity
 import com.drnitz.youcan.data.local.entity.CountdownDailyStarEntity
 import com.drnitz.youcan.data.local.entity.CountdownPhaseEntity
 import com.drnitz.youcan.data.local.entity.DailyPlanEntity
@@ -39,9 +41,10 @@ import com.drnitz.youcan.data.local.entity.UserMantraEntity
         StreakFreezeEntity::class,
         FavoriteQuoteEntity::class,
         UserMantraEntity::class,
-        MascotEntity::class
+        MascotEntity::class,
+        BreakPassEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class YoucanDatabase : RoomDatabase() {
@@ -54,6 +57,7 @@ abstract class YoucanDatabase : RoomDatabase() {
     abstract fun favoriteQuoteDao(): FavoriteQuoteDao
     abstract fun userMantraDao(): UserMantraDao
     abstract fun mascotDao(): MascotDao
+    abstract fun breakPassDao(): BreakPassDao
 
     companion object {
         @Volatile
@@ -154,6 +158,26 @@ abstract class YoucanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `break_passes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `packageName` TEXT NOT NULL,
+                        `appName` TEXT NOT NULL,
+                        `startedAtMillis` INTEGER NOT NULL,
+                        `endedAtMillis` INTEGER NOT NULL,
+                        `grantedSeconds` INTEGER NOT NULL,
+                        `actualSeconds` INTEGER NOT NULL,
+                        `endedEarly` INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_break_passes_startedAtMillis` ON `break_passes` (`startedAtMillis`)")
+            }
+        }
+
         fun getInstance(context: Context): YoucanDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -161,7 +185,7 @@ abstract class YoucanDatabase : RoomDatabase() {
                     YoucanDatabase::class.java,
                     "youcan_database.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2)
                     .build()
                 INSTANCE = instance

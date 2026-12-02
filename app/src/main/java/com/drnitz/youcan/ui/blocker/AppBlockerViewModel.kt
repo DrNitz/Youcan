@@ -110,6 +110,12 @@ class AppBlockerViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun setFloatingBreakTimerEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setFloatingBreakTimerEnabled(enabled)
+        }
+    }
+
     fun setShowQuoteOnBlock(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setShowQuoteOnBlock(enabled)

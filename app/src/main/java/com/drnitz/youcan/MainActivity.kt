@@ -656,6 +656,7 @@ fun MainAppScaffold(
                     val analyticsVm: AnalyticsViewModel = viewModel(factory = viewModelFactory)
                     val sessions by analyticsVm.sessions.collectAsStateWithLifecycle()
                     val streakData by analyticsVm.streakData.collectAsStateWithLifecycle()
+                    val breakPasses by analyticsVm.breakPasses.collectAsStateWithLifecycle()
 
                     MoreSubScreenContainer(
                         title = "Study Analytics",
@@ -676,7 +677,8 @@ fun MainAppScaffold(
                     ) {
                         AnalyticsScreen(
                             sessions = sessions,
-                            streakData = streakData
+                            streakData = streakData,
+                            breakPasses = breakPasses
                         )
                     }
                 }
