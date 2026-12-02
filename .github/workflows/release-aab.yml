@@ -129,11 +129,19 @@ jobs:
           fi
           test -n "$(unzip -l "$AAB_PATH" 'base/res/*' | grep -E '\.(png|webp)$')"
 
-          echo "=== Verifying R8 mapping & native debug symbols ==="
-          test -f app/build/outputs/mapping/release/mapping.txt
-          test -f app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
-          ls -lh app/build/outputs/mapping/release/mapping.txt
-          ls -lh app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          echo "=== Verifying R8 mapping & AAB embedded native debug symbols ==="
+          MAPPING_FILE="app/build/outputs/mapping/release/mapping.txt"
+          test -f "$MAPPING_FILE"
+          ls -lh "$MAPPING_FILE"
+          for kept in \
+            "com.drnitz.youcan.core.ai.WhisperLib" \
+            "com.drnitz.youcan.core.ai.VoiceModelManager" \
+            "com.drnitz.youcan.core.ai.MascotModelManager" \
+            "com.drnitz.youcan.core.ai.OnnxMascotProcessor" \
+            "ai.onnxruntime.OrtEnvironment"; do
+            grep -F "$kept -> $kept:" "$MAPPING_FILE"
+          done
+          test -n "$(unzip -l "$AAB_PATH" 'BUNDLE-METADATA/com.android.tools.build.debugsymbols/*' | grep '\.so\.sym$')"
           rm -rf "$TMP_INSPECT"
 
       - name: Upload Release AAB
@@ -143,11 +151,9 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
-      - name: Upload R8 mapping & native debug symbols
+      - name: Upload R8 mapping
         uses: actions/upload-artifact@v4
         with:
-          name: youcan-release-debug-artifacts
-          path: |
-            app/build/outputs/mapping/release/mapping.txt
-            app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
-          if-no-files-found: warn
+          name: youcan-release-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
