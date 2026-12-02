@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Icon
@@ -57,20 +59,23 @@ import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.core.designsystem.MinTouchTargetBox
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.Quote
+import com.drnitz.youcan.widget.QuoteSourceMode
 import kotlinx.coroutines.delay
 
 /**
- * Attractive, eye-catching Inspiring Wisdom Card.
- *
- * Designed with a subtle ambient gradient, tactile micro-interactions (favorite pop,
- * quote shuffle), editorial typography, and high-contrast author attribution.
+ * Home quote card with shuffle, favorite toggle, and quick access to saved/custom quotes.
  */
 @Composable
 fun InspiringQuoteCard(
     quote: Quote?,
     isFavorite: Boolean = false,
+    favoriteCount: Int = 0,
+    customCount: Int = 0,
+    sourceMode: QuoteSourceMode = QuoteSourceMode.ALL,
     onRotateQuote: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
+    onOpenFavoritesLibrary: () -> Unit = {},
+    onOpenCustomQuotes: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (quote == null) return
@@ -131,18 +136,34 @@ fun InspiringQuoteCard(
                 .padding(18.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Header Row: Category Badge + Action Buttons (Shuffle & Favorite)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Category Badge Pill
+                    val savedTotal = favoriteCount + customCount
+                    val badgeLabel = when {
+                        sourceMode == QuoteSourceMode.FAVORITES_ONLY && favoriteCount > 0 ->
+                            "Favorites · $favoriteCount"
+                        sourceMode == QuoteSourceMode.CUSTOM_ONLY && customCount > 0 ->
+                            "My Quotes · $customCount"
+                        savedTotal > 0 -> "Saved · $savedTotal"
+                        else -> "Daily Wisdom"
+                    }
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .clickable {
+                                haptic.lightClick()
+                                if (sourceMode == QuoteSourceMode.CUSTOM_ONLY) {
+                                    onOpenCustomQuotes()
+                                } else {
+                                    onOpenFavoritesLibrary()
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -153,23 +174,57 @@ fun InspiringQuoteCard(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "Daily Wisdom",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    letterSpacing = 0.4.sp
+                                    fontSize = 12.sp,
+                                    letterSpacing = 0.2.sp
                                 ),
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // Actions
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Shuffle / Next Quote Button
+                        MinTouchTargetBox(
+                            onClick = {
+                                haptic.lightClick()
+                                onOpenFavoritesLibrary()
+                            },
+                            clipShape = CircleShape
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bookmarks,
+                                contentDescription = "View favorite and custom quotes",
+                                tint = if (favoriteCount > 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        MinTouchTargetBox(
+                            onClick = {
+                                haptic.lightClick()
+                                onOpenCustomQuotes()
+                            },
+                            clipShape = CircleShape
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add custom quotes",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
                         MinTouchTargetBox(
                             onClick = {
                                 haptic.lightClick()
@@ -185,7 +240,6 @@ fun InspiringQuoteCard(
                             )
                         }
 
-                        // Favorite Heart Button
                         MinTouchTargetBox(
                             onClick = {
                                 haptic.toggleCheck()
@@ -208,7 +262,8 @@ fun InspiringQuoteCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Quotation Body with Crossfade Transition
+                Spacer(modifier = Modifier.height(12.dp))
+
                 AnimatedContent(
                     targetState = quote,
                     transitionSpec = {
@@ -235,7 +290,6 @@ fun InspiringQuoteCard(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Author Attribution
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -257,8 +311,8 @@ fun InspiringQuoteCard(
                             Text(
                                 text = "Tap for next",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                                 )
                             )
                         }

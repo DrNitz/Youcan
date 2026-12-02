@@ -48,14 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.core.util.rememberHapticFeedback
 
 /**
- * Centered Dynamic Horizon Capsule.
- *
- * Replaces the generic '+' floating action button with an ergonomic, centered
- * dynamic command pill that floats elegantly above the navigation bar.
- *
- * Blends seamlessly with the Material 3 Expressive & Pin UI aesthetic:
- * - Idle State: Shows a sleek tactile "✦ Hub" command capsule with streak telemetry.
- * - Active State: Dynamically morphs into a live pulsing timer pill with MM:SS countdown.
+ * Centered floating hub pill that shows streak count when idle and switches to a live
+ * MM:SS countdown when a focus timer is running.
  */
 @Composable
 fun DynamicHorizonCapsule(

@@ -168,6 +168,12 @@ class HomeViewModel(
         }
     }
 
+    fun removeFavoriteQuote(entity: FavoriteQuoteEntity) {
+        viewModelScope.launch {
+            quoteRepo.removeFavorite(entity)
+        }
+    }
+
     fun addUserMantra(text: String) {
         viewModelScope.launch {
             quoteRepo.addMantra(text)

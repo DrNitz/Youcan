@@ -69,9 +69,8 @@ fun BinaryMatrixClock(
             val cy = h / 2f
             val outerRadius = (w.coerceAtMost(h) / 2f) - 14f
 
-            // 1. 60 LED Matrix Dots on the perimeter
             for (i in 0 until 60) {
-                // start from top (-90 degrees)
+                // Start at 12 o'clock (-90 deg).
                 val angleDeg = -90.0 + (i * 6.0)
                 val rad = Math.toRadians(angleDeg)
                 val dotX = cx + outerRadius * cos(rad).toFloat()
@@ -94,7 +93,6 @@ fun BinaryMatrixClock(
                 )
 
                 if (isLit && isRunning && i == (activeDots - 1).coerceAtLeast(0)) {
-                    // Head LED glow halo
                     drawCircle(
                         color = accentColor.copy(alpha = 0.35f),
                         radius = dotRadius * 2.5f,
@@ -104,7 +102,6 @@ fun BinaryMatrixClock(
             }
         }
 
-        // 2. Central LED Matrix Chrono readout
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

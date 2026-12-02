@@ -3,11 +3,13 @@ package com.drnitz.youcan
 import android.content.SharedPreferences
 import com.drnitz.youcan.data.local.entity.DailyPlanEntity
 import com.drnitz.youcan.data.local.entity.ExamCountdownEntity
+import com.drnitz.youcan.data.local.entity.FavoriteQuoteEntity
 import com.drnitz.youcan.data.local.entity.StudyReminderEntity
 import com.drnitz.youcan.data.local.entity.UserMantraEntity
 import com.drnitz.youcan.domain.model.QuoteCategory
 import com.drnitz.youcan.domain.model.QuoteProvider
 import com.drnitz.youcan.voice.VoiceCommandHandler
+import com.drnitz.youcan.widget.QuoteSourceMode
 import com.drnitz.youcan.widget.WidgetHelpers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -148,6 +150,133 @@ class WidgetLogicTest {
         assertEquals(
             WidgetHelpers.resolveDefaultQuoteIndex(20, nextDay),
             WidgetHelpers.resolveSyncedQuoteIndex(mapSp, QuoteCategory.GENERAL, 20, nextDay)
+        )
+    }
+
+    @Test
+    fun `weekly day minutes aggregates sessions monday through sunday cleanly`() {
+        val zone = ZoneId.of("UTC")
+        // Thursday Dec 3, 2026 -> Monday is Nov 30
+        val thursday = LocalDate.of(2026, 12, 3)
+        val monStart = LocalDate.of(2026, 11, 30).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val thuStart = thursday.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+        val lastWeekStart = LocalDate.of(2026, 11, 29).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val sessions = listOf(
+            com.drnitz.youcan.data.local.entity.FocusSessionEntity(
+                startTime = monStart,
+                endTime = monStart + 1800_000L,
+                durationSeconds = 1800,
+                subject = "Study",
+                isCompleted = true
+            ),
+            com.drnitz.youcan.data.local.entity.FocusSessionEntity(
+                startTime = thuStart,
+                endTime = thuStart + 2700_000L,
+                durationSeconds = 2700,
+                subject = "Study",
+                isCompleted = true
+            ),
+            com.drnitz.youcan.data.local.entity.FocusSessionEntity(
+                startTime = lastWeekStart,
+                endTime = lastWeekStart + 3600_000L,
+                durationSeconds = 3600,
+                subject = "Study",
+                isCompleted = true
+            )
+        )
+
+        val buckets = WidgetHelpers.computeWeeklyDayMinutes(sessions, thursday, zone)
+        assertEquals(listOf(30, 0, 0, 45, 0, 0, 0), buckets)
+    }
+
+    @Test
+    fun `quote pool supports favorites only and falls back when favorites empty`() {
+        val favorites = listOf(
+            FavoriteQuoteEntity(id = 1, quoteText = "Do the work.", author = "Marcus", category = "MEDICAL"),
+            FavoriteQuoteEntity(id = 2, quoteText = "Keep breathing.", author = "Seneca", category = "CALMING")
+        )
+        val favOnlyPool = WidgetHelpers.buildQuotePool(
+            category = QuoteCategory.GENERAL,
+            activeMantras = listOf(UserMantraEntity(id = 1, text = "My custom quote", isActive = true)),
+            favoriteQuotes = favorites,
+            sourceMode = QuoteSourceMode.FAVORITES_ONLY
+        )
+        assertEquals(2, favOnlyPool.size)
+        assertEquals("Do the work.", favOnlyPool[0].text)
+        assertEquals(QuoteCategory.MEDICAL, favOnlyPool[0].category)
+
+        val emptyFavFallback = WidgetHelpers.buildQuotePool(
+            category = QuoteCategory.GENERAL,
+            activeMantras = emptyList(),
+            favoriteQuotes = emptyList(),
+            sourceMode = QuoteSourceMode.FAVORITES_ONLY
+        )
+        assertEquals(QuoteProvider.getQuotesForCategory(QuoteCategory.GENERAL).size, emptyFavFallback.size)
+    }
+
+    @Test
+    fun `quote pool supports multiple custom quotes only and falls back when none active`() {
+        val mantras = listOf(
+            UserMantraEntity(id = 1, text = "First custom focus line", isActive = true),
+            UserMantraEntity(id = 2, text = "Second custom focus line", isActive = true)
+        )
+        val customOnly = WidgetHelpers.buildQuotePool(
+            category = QuoteCategory.GENERAL,
+            activeMantras = mantras,
+            sourceMode = QuoteSourceMode.CUSTOM_ONLY
+        )
+        assertEquals(2, customOnly.size)
+        assertEquals("First custom focus line", customOnly[0].text)
+        assertEquals("Second custom focus line", customOnly[1].text)
+
+        val emptyCustomFallback = WidgetHelpers.buildQuotePool(
+            category = QuoteCategory.CALMING,
+            activeMantras = emptyList(),
+            sourceMode = QuoteSourceMode.CUSTOM_ONLY
+        )
+        assertEquals(QuoteProvider.getQuotesForCategory(QuoteCategory.CALMING).size, emptyCustomFallback.size)
+    }
+
+    @Test
+    fun `parseBulkCustomQuotes parses multi-line numbered and bulleted entries cleanly`() {
+        val raw = """
+            1. Focus on the next single question.
+            - Breathe before opening the paper.
+            
+            * Trust your spaced repetition.
+            Focus on the next single question.
+            4) Rest is part of retention.
+        """.trimIndent()
+        val parsed = WidgetHelpers.parseBulkCustomQuotes(raw)
+        assertEquals(
+            listOf(
+                "Focus on the next single question.",
+                "Breathe before opening the paper.",
+                "Trust your spaced repetition.",
+                "Rest is part of retention."
+            ),
+            parsed
+        )
+    }
+
+    @Test
+    fun `resolveQuoteSourceMode parses saved preferences with safe ALL default`() {
+        assertEquals(
+            QuoteSourceMode.FAVORITES_ONLY,
+            WidgetHelpers.resolveQuoteSourceMode(InMemorySharedPrefs(mapOf("quote_source_mode" to "FAVORITES_ONLY")))
+        )
+        assertEquals(
+            QuoteSourceMode.CUSTOM_ONLY,
+            WidgetHelpers.resolveQuoteSourceMode(InMemorySharedPrefs(mapOf("quote_source_mode" to "CUSTOM_ONLY")))
+        )
+        assertEquals(
+            QuoteSourceMode.ALL,
+            WidgetHelpers.resolveQuoteSourceMode(InMemorySharedPrefs(mapOf("quote_source_mode" to "UNKNOWN")))
+        )
+        assertEquals(
+            QuoteSourceMode.ALL,
+            WidgetHelpers.resolveQuoteSourceMode(InMemorySharedPrefs(emptyMap()))
         )
     }
 

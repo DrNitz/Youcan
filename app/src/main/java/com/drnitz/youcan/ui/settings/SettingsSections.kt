@@ -520,7 +520,6 @@ internal fun AppearanceSettingsContent(
     val isCurrentlyDark = userPreferences.isDarkMode ?: systemDark
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Quick theme mode & AMOLED
         Surface(
             shape = CompactCardShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
@@ -561,7 +560,6 @@ internal fun AppearanceSettingsContent(
             }
         }
 
-        // Surface Physics
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Surface Physics",
@@ -583,7 +581,6 @@ internal fun AppearanceSettingsContent(
             }
         }
 
-        // Color Palette strip
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -663,7 +660,6 @@ internal fun AppearanceSettingsContent(
             }
         }
 
-        // Clock Face Style strip
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Clock Style",
@@ -686,7 +682,6 @@ internal fun AppearanceSettingsContent(
             }
         }
 
-        // Daily Quote Category strip
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Daily Quote Category",
@@ -716,7 +711,6 @@ internal fun AppearanceSettingsContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 
-        // Ambient Canvas Background
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = "Ambient Canvas Background",
@@ -887,10 +881,12 @@ internal fun ToolsSettingsContent(
     context: Context,
     userPreferences: UserPreferences,
     twoColumnLayout: Boolean,
+    startScreenTitle: String = "Home Overview",
     onRequestOverlayPermission: () -> Unit,
     onRequestUsagePermission: () -> Unit,
     onSetFloatingDock: (Boolean) -> Unit,
     onSetIslandPill: (Boolean) -> Unit,
+    onNavigateToCustomizeWorkspace: (() -> Unit)? = null,
     onNavigateToBlocker: (() -> Unit)?,
     onNavigateToMascots: (() -> Unit)?,
     onNavigateToWidgetStudio: (() -> Unit)?
@@ -957,6 +953,14 @@ internal fun ToolsSettingsContent(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (onNavigateToCustomizeWorkspace != null) {
+                SettingsNavRow(
+                    title = "Start Screen & App Layout",
+                    subtitle = "Launch on $startScreenTitle · Reorder or hide features",
+                    icon = Icons.Rounded.Tune,
+                    onClick = onNavigateToCustomizeWorkspace
+                )
+            }
             if (onNavigateToBlocker != null) {
                 SettingsNavRow(
                     title = "Focus Shield & Distraction Blocker",

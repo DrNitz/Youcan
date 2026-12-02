@@ -16,6 +16,9 @@ import com.drnitz.youcan.receiver.WidgetSyncReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -39,6 +42,7 @@ object WidgetUpdateHelper {
         try {
             val glanceManager = GlanceAppWidgetManager(appContext)
             val glanceIds = glanceManager.getGlanceIds(widget.javaClass)
+            if (glanceIds.isEmpty()) return
             val nextTick = nonceCounter.incrementAndGet()
             for (glanceId in glanceIds) {
                 try {
@@ -58,8 +62,12 @@ object WidgetUpdateHelper {
     suspend fun updateWidgetsNow(context: Context, vararg widgets: GlanceAppWidget) {
         val appContext = context.applicationContext
         syncVersion.value = syncVersion.value + 1L
-        for (widget in widgets) {
-            safeUpdate(appContext, widget)
+        coroutineScope {
+            widgets.map { widget ->
+                async(Dispatchers.IO) {
+                    safeUpdate(appContext, widget)
+                }
+            }.awaitAll()
         }
     }
 

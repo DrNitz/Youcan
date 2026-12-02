@@ -79,9 +79,8 @@ import nl.dionsegijn.konfetti.core.Position
 import nl.dionsegijn.konfetti.core.emitter.Emitter
 
 /**
- * Today's Schedule & Reminders Screen.
- * Supports multi-era history & future dates, time-blocked schedule groups with fractional progress
- * circles, standalone single schedules, and continuing tasks into matching tomorrow schedules.
+ * Schedule and Reminders screen supporting past/future date browsing, grouped schedule blocks,
+ * and carrying remaining tasks forward to tomorrow.
  */
 @Composable
 fun TasksScreen(
@@ -124,9 +123,21 @@ fun TasksScreen(
     onToggleReminderCompleted: ((StudyReminderItem) -> Unit)? = null,
     onRescheduleReminder: ((StudyReminderItem, String, Int, Int, List<Int>, LocalDate?) -> Unit)? = null,
     initialTab: Int = 0,
+    showScheduleTab: Boolean = true,
+    showRemindersTab: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
+    val forcedTab = when {
+        showScheduleTab && !showRemindersTab -> 0
+        !showScheduleTab && showRemindersTab -> 1
+        else -> null
+    }
+    var selectedTab by remember(initialTab, forcedTab) {
+        mutableIntStateOf(forcedTab ?: initialTab)
+    }
+    LaunchedEffect(initialTab, forcedTab) {
+        selectedTab = forcedTab ?: initialTab
+    }
     var showAddDialog by remember { mutableStateOf(false) }
     var showCalendarPicker by remember { mutableStateOf(false) }
     var celebrationParties by remember { mutableStateOf<List<Party>>(emptyList()) }
@@ -204,20 +215,21 @@ fun TasksScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            // 1. Segmented Pill Selector (Schedule | Reminders)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                SegmentedPill(
-                    items = listOf("Schedule", "Reminders"),
-                    selectedIndex = selectedTab,
-                    onSelect = { selectedTab = it },
-                    label = { it },
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (showScheduleTab && showRemindersTab) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SegmentedPill(
+                        items = listOf("Schedule", "Reminders"),
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it },
+                        label = { it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             if (selectedTab == 0) {
@@ -227,7 +239,6 @@ fun TasksScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = listBottomPadding),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // 2. Curved Header Shelf matching Reference (Heading + Month-Year Picker + Tall Day Pills)
                     item {
                         Surface(
                             shape = RoundedCornerShape(26.dp),
@@ -292,7 +303,7 @@ fun TasksScreen(
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                // Interactive Month & Year Dropdown Selector (supports any past or future year/month)
+                                // Supports any past or future month/year beyond the 31-day strip
                                 Box(
                                     modifier = Modifier.fillMaxWidth(),
                                     contentAlignment = Alignment.Center
@@ -324,7 +335,6 @@ fun TasksScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // Horizontal Day Pills Strip
                                 LazyRow(
                                     state = dayStripState,
                                     contentPadding = PaddingValues(horizontal = 14.dp),
@@ -400,7 +410,6 @@ fun TasksScreen(
                         }
                     }
 
-                    // 3. Milestone All-Completed Card
                     if (allCompleted) {
                         item {
                             Surface(
@@ -439,7 +448,6 @@ fun TasksScreen(
                         }
                     }
 
-                    // 4. Overall Schedule Day Progress Summary
                     if (tasks.isNotEmpty()) {
                         item {
                             val overallProgress = remember(tasks) {
@@ -486,7 +494,6 @@ fun TasksScreen(
                         }
                     }
 
-                    // 5. Schedule Timeline List or Empty State
                     if (tasks.isEmpty()) {
                         item {
                             Surface(
@@ -590,7 +597,6 @@ fun TasksScreen(
             }
         }
 
-        // Floating Action Button
         if (selectedTab == 0) {
             val fabBottomMargin = rememberFabBottomMargin()
             FloatingActionButton(

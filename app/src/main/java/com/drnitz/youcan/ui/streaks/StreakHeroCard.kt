@@ -52,9 +52,7 @@ import com.drnitz.youcan.domain.model.StreakData
 import com.drnitz.youcan.domain.model.StreakInsightsSnapshot
 
 /**
- * Hero Streak Card modeled cleanly after the visual reference:
- * Centered flame emblem, oversized Day/Week toggle counter, M-S daily check circles,
- * daily goal bar, Streak Freeze action, and elevated Share Poster CTA.
+ * Streak summary card with Day/Week toggle, weekly check circles, goal bar, and poster export.
  */
 @Composable
 fun StreakHeroCard(
@@ -157,7 +155,6 @@ fun StreakHeroCard(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 7-Day Weekly Momentum Circles (M T W T F S S) matching reference layout
             if (insights.currentWeekDays.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -273,7 +270,6 @@ fun StreakHeroCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Footer Controls: Streak Freeze + Prominent Viral Share Poster CTA
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

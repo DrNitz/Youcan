@@ -39,11 +39,7 @@ import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.domain.model.Quote
 
 /**
- * Box-Free Editorial Quote Sanctuary.
- *
- * Implements an open, box-free literary display using Google Sans styling.
- * Renders directly on the canvas with zero card containers, minimal height (<54dp),
- * full quotation text open, author attribution, and gentle tap-to-rotate micro-interactions.
+ * Box-free quote display rendered directly on the screen canvas with tap-to-rotate support.
  */
 @Composable
 fun EditorialQuoteView(

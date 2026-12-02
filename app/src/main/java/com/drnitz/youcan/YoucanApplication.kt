@@ -76,7 +76,6 @@ class YoucanApplication : Application() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-            // Focus Timer Channel
             val timerChannel = NotificationChannel(
                 CHANNEL_TIMER_ID,
                 getString(R.string.channel_timer_name),
@@ -88,7 +87,6 @@ class YoucanApplication : Application() {
                 setSound(null, null)
             }
 
-            // Phase End Alert Channel
             val alertChannel = NotificationChannel(
                 CHANNEL_ALERT_ID,
                 "Timer Phase Alerts",
@@ -98,7 +96,6 @@ class YoucanApplication : Application() {
                 enableVibration(true)
             }
 
-            // Study Reminders Channel
             val reminderChannel = NotificationChannel(
                 CHANNEL_REMINDERS_ID,
                 getString(R.string.channel_reminders_name),
@@ -108,7 +105,6 @@ class YoucanApplication : Application() {
                 enableVibration(true)
             }
 
-            // Overlay Service Channel
             val overlayChannel = NotificationChannel(
                 CHANNEL_OVERLAY_ID,
                 getString(R.string.channel_overlay_name),
@@ -118,7 +114,6 @@ class YoucanApplication : Application() {
                 setShowBadge(false)
             }
 
-            // Distraction Blocker Channel
             val blockerChannel = NotificationChannel(
                 CHANNEL_BLOCKER_ID,
                 "Distraction Blocker Shield",

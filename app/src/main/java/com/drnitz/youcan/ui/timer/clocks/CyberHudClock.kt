@@ -99,7 +99,6 @@ fun CyberHudClock(
             val midRadius = outerRadius * 0.82f
             val innerRadius = outerRadius * 0.62f
 
-            // 1. Tactical Outer Corner Brackets (0, 90, 180, 270)
             val bracketLen = outerRadius * 0.18f
             for (quadrant in 0..3) {
                 val baseAngle = quadrant * 90.0
@@ -120,7 +119,6 @@ fun CyberHudClock(
                 )
             }
 
-            // 2. Outer Progress Arc
             drawArc(
                 color = outlineColor.copy(alpha = 0.25f),
                 startAngle = -90f,
@@ -141,7 +139,6 @@ fun CyberHudClock(
                 size = Size(outerRadius * 2, outerRadius * 2)
             )
 
-            // 3. Middle Telemetry 24-tick graduation ring
             val tickCount = 24
             for (i in 0 until tickCount) {
                 val tickAngle = (i * 360f / tickCount) - 90f
@@ -166,7 +163,6 @@ fun CyberHudClock(
                 )
             }
 
-            // 4. Subtle Rotating Tactical Radar Needle
             if (isRunning) {
                 val sweepRad = Math.toRadians((radarAngle - 90.0))
                 val needleX = cx + innerRadius * cos(sweepRad).toFloat()
@@ -186,7 +182,6 @@ fun CyberHudClock(
                 )
             }
 
-            // 5. Angular Inner Reticle Box
             val reticleHalf = innerRadius * 0.78f
             val notch = 12f
             val reticlePath = Path().apply {

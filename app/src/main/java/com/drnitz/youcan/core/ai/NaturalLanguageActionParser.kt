@@ -419,7 +419,7 @@ object NaturalLanguageActionParser {
             title.length >= 3 && VoiceTextMatcher.tokenMatchScore(lower, title) >= 0.72f
         }
 
-        // 1. Timer Control Commands (Pause, Resume, Stop, Start)
+        // Check timer commands first; countdown queries before agenda when deadline cues appear.
         val isPause = Regex("""\bpause(\s+(?:the|my)?\s*(?:timer|focus|session|study\s+block))?\b""").containsMatchIn(lower) &&
             !hasReminderCue && !hasTaskCue
         val isResume = Regex("""\b(resume|continue)(\s+(?:the|my)?\s*(?:timer|focus|session|study\s+block))?\b""").containsMatchIn(lower) &&
@@ -433,7 +433,7 @@ object NaturalLanguageActionParser {
             return VoiceIntentType.CONTROL_TIMER to true
         }
 
-        // 2. Countdown Queries (checked before Agenda when milestone/countdown/until/when-is cues appear)
+        // Countdown queries (checked before Agenda when milestone/countdown/until/when-is cues appear)
         val hasCountdownQueryCue = Regex("""\b(?:how\s+(?:many\s+days|long|much\s+time|far)|days\s+left)\b""").containsMatchIn(lower) ||
             Regex("""\b(?:until|till)\b""").containsMatchIn(lower) && (hasQuestionLead || hasCountdownCue || hasMilestoneNoun) ||
             Regex("""^(?:when\s+is|when's)\b""").containsMatchIn(lower) ||
@@ -442,7 +442,6 @@ object NaturalLanguageActionParser {
             return VoiceIntentType.QUERY_COUNTDOWN to true
         }
 
-        // 3. Agenda Queries
         val hasAgendaNoun = Regex("""\b(?:schedule|agenda|plan|plans|tasks|reminders|list|day)\b""").containsMatchIn(lower)
         val hasAgendaState = Regex("""\b(?:due\s+today|scheduled\s+(?:for\s+)?today|on\s+for\s+today|for\s+today|to\s+do\s+today|busy(?:\s+today)?|free\s+today|have\s+today|have\s+i\s+today)\b""").containsMatchIn(lower)
         if (Regex("""^(?:agenda|today\s+plan|schedule)$""").matches(lower) ||
@@ -451,7 +450,7 @@ object NaturalLanguageActionParser {
             return VoiceIntentType.READ_AGENDA to true
         }
 
-        // 4. Weighted Creation Intent Scoring
+        // Weighted creation intent scoring
         val daysUntilTarget = if (dateTimeResult.hasExplicitDate && dateTimeResult.dateTime != null) {
             ChronoUnit.DAYS.between(now.toLocalDate(), dateTimeResult.dateTime.toLocalDate())
         } else {
@@ -564,7 +563,7 @@ object NaturalLanguageActionParser {
         var foundDate: LocalDate? = null
         var foundTime: LocalTime? = null
 
-        // 0. Relative offsets: "in 20 minutes", "in 2 hours", "in 3 days", "in 2 weeks", "in 1 month"
+        // Relative offsets: "in 20 minutes", "in 2 hours", "in 3 days", "in 2 weeks", "in 1 month"
         val relativeOffsetPattern = Pattern.compile("""\bin\s+(\d+|a|an)\s+(minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\b""")
         val relOffsetMatcher = relativeOffsetPattern.matcher(lower)
         if (relOffsetMatcher.find()) {
@@ -590,7 +589,7 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 1. ISO yyyy-MM-dd or yyyy/MM/dd
+        // ISO yyyy-MM-dd or yyyy/MM/dd
         if (foundDate == null) {
             val isoMatcher = Pattern.compile("""\b(?:on\s+)?(20\d\d)[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])\b""").matcher(lower)
             if (isoMatcher.find()) {
@@ -602,7 +601,7 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 2. Numeric slash dates: MM/dd/yyyy or dd/MM/yyyy or MM/dd
+        // Numeric slash dates: MM/dd/yyyy or dd/MM/yyyy or MM/dd
         if (foundDate == null) {
             val slashMatcher = Pattern.compile("""\b(?:on\s+)?(\d{1,2})/(\d{1,2})(?:/(20\d\d))?\b""").matcher(lower)
             if (slashMatcher.find()) {
@@ -622,7 +621,7 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 3. Month Day [Year] (e.g. Feb 12 2027, February 12th)
+        // Month Day [Year] (e.g. Feb 12 2027, February 12th)
         if (foundDate == null) {
             val mdyMatcher = Pattern.compile(
                 """\b(?:on\s+)?($MONTH_ALTERNATION)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?\b"""
@@ -638,7 +637,7 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 4. Day [of] Month [Year] (e.g. 12th of Feb 2027, 25 Dec 2026)
+        // Day [of] Month [Year] (e.g. 12th of Feb 2027, 25 Dec 2026)
         if (foundDate == null) {
             val dmyMatcher = Pattern.compile(
                 """\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+($MONTH_ALTERNATION)(?:,?\s+(20\d\d))?\b"""
@@ -654,7 +653,6 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 5. Relative named dates
         if (foundDate == null) {
             val relativeDateRules: List<Pair<String, (LocalDate) -> Pair<LocalDate, LocalTime?>>> = listOf(
                 """\b(?:the\s+)?day\s+after\s+tomorrow\b""" to { d -> d.plusDays(2) to null },
@@ -679,7 +677,7 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 6. Day of week ("on Friday", "next Monday", "this Tuesday")
+        // Day of week ("on Friday", "next Monday", "this Tuesday")
         if (foundDate == null) {
             val dowAlt = DAY_OF_WEEK_MAP.keys.sortedByDescending { it.length }.joinToString("|")
             val dowMatcher = Pattern.compile("""\b(?:(?:on|by)\s+)?(this\s+|next\s+)?($dowAlt)\b""").matcher(lower)
@@ -700,7 +698,7 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 7. Explicit Time of day ("5:30 pm", "8am", "7:00", "at 5")
+        // Explicit time of day ("5:30 pm", "8am", "7:00", "at 5")
         if (foundTime == null) {
             val timeMatcher = Pattern.compile("""\b(at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b""").matcher(lower)
             while (timeMatcher.find()) {
@@ -735,7 +733,7 @@ object NaturalLanguageActionParser {
             }
         }
 
-        // 8. Named time-of-day ("in the morning", "noon", "evening", "midnight")
+        // Named time-of-day ("in the morning", "noon", "evening", "midnight")
         if (foundTime == null) {
             val namedTimeRules = listOf(
                 """\b(?:at\s+)?noon\b|\bmidday\b""" to LocalTime.of(12, 0),

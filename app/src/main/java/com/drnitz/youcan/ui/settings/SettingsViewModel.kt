@@ -10,7 +10,9 @@ import com.drnitz.youcan.data.preferences.ThemeStyle
 import com.drnitz.youcan.data.preferences.UserPreferences
 import com.drnitz.youcan.data.repository.BackupRepository
 import com.drnitz.youcan.data.repository.BackupStats
+import com.drnitz.youcan.domain.model.AppFeatureModule
 import com.drnitz.youcan.domain.model.QuoteCategory
+import com.drnitz.youcan.domain.model.WorkspacePreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -189,6 +191,24 @@ class SettingsViewModel(
     fun setShowMascotInNotifications(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setShowMascotInNotifications(enabled)
+        }
+    }
+
+    fun applyWorkspacePreset(preset: WorkspacePreset) {
+        viewModelScope.launch {
+            preferences.applyWorkspacePreset(preset)
+        }
+    }
+
+    fun setFeatureModuleOrder(order: List<AppFeatureModule>) {
+        viewModelScope.launch {
+            preferences.setFeatureModuleOrder(order)
+        }
+    }
+
+    fun setFeatureModuleEnabled(module: AppFeatureModule, enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setFeatureModuleEnabled(module, enabled)
         }
     }
 }

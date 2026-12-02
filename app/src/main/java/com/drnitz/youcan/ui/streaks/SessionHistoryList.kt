@@ -29,11 +29,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/**
- * Editorial, Human-Designed Session History Item.
- *
- * Clean typography, minimal pill badges, and dignified history log items.
- */
 @Composable
 fun SessionHistoryItem(
     session: FocusSessionEntity,

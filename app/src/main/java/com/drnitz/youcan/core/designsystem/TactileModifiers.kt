@@ -110,13 +110,8 @@ fun Modifier.tactileSurface(
 }
 
 /**
- * Authentic 3D Claymorphism:
- * 1. Puffy, inflated physical depth with smooth spring-animated elevation drop shadow.
- * 2. Volumetric lighting surface gradient (top-left specular highlight down to bottom-right clay depth),
- *    drawn strictly BEHIND content so text, numbers, and icons remain crystal clear with zero obscuration.
- * 3. Soft specular beveled perimeter rim catching ambient light.
- * 4. Zero flat white circle overlays.
- * 5. Tactile concave depression physics on press.
+ * Claymorphic surface with animated elevation, diagonal gradient shading drawn behind
+ * content, beveled rim border, and pressed inversion.
  */
 fun Modifier.claymorphic(
     shape: Shape = RoundedCornerShape(24.dp),
@@ -131,15 +126,13 @@ fun Modifier.claymorphic(
         label = "ClayElevation"
     )
 
-    // Diffuse ambient + directional spot shadows
+    // Directional gradient drawn behind content before the rim border so text stays legible.
     val shadowAmbient = if (isDark) Color(0xFF000000).copy(alpha = 0.55f) else Color(0xFF64748B).copy(alpha = 0.16f)
     val shadowSpot = if (isDark) Color(0xFF000000).copy(alpha = 0.70f) else Color(0xFF334155).copy(alpha = 0.22f)
 
-    // Volumetric clay gradient lighting
     val topLight = if (isDark) baseColor.blend(Color.White, 0.16f) else baseColor.blend(Color.White, 0.45f)
     val bottomDark = if (isDark) baseColor.blend(Color.Black, 0.28f) else baseColor.blend(Color(0xFF94A3B8), 0.20f)
 
-    // Beveled rim gradient catching top-left specular highlight
     val rimLight = if (isDark) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.85f)
     val rimShadow = if (isDark) Color.Black.copy(alpha = 0.50f) else Color(0xFF94A3B8).copy(alpha = 0.35f)
 
@@ -159,7 +152,6 @@ fun Modifier.claymorphic(
         )
         .clip(shape)
         .drawBehind {
-            // 1. Volumetric surface gradient from top-left illumination to bottom-right clay body
             val surfaceBrush = Brush.linearGradient(
                 colors = if (isPressed) listOf(bottomDark, baseColor, topLight)
                          else listOf(topLight, baseColor, bottomDark),
@@ -168,7 +160,6 @@ fun Modifier.claymorphic(
             )
             drawRect(brush = surfaceBrush)
 
-            // 2. Soft inner radial glow at illuminated corner (gives the soft inflated puffy bulge)
             val glowColor = if (isDark) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.50f)
             val innerGlowBrush = Brush.radialGradient(
                 colors = listOf(glowColor, Color.Transparent),

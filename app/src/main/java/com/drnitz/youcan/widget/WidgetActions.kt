@@ -61,10 +61,19 @@ class CycleQuoteActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val app = context.applicationContext as? YoucanApplication
         val userPrefs = app?.preferences?.userPreferencesFlow?.firstOrNull() ?: UserPreferences()
+        val sourceMode = WidgetHelpers.getQuoteSourceMode(context)
         val activeMantras = runCatching {
             app?.database?.userMantraDao()?.getAllMantrasSync()?.filter { it.isActive } ?: emptyList()
         }.getOrDefault(emptyList())
-        val pool = WidgetHelpers.buildQuotePool(userPrefs.quoteCategory, activeMantras)
+        val favoriteQuotes = if (sourceMode == QuoteSourceMode.FAVORITES_ONLY) {
+            runCatching { app?.database?.favoriteQuoteDao()?.getAllFavoritesSync() ?: emptyList() }.getOrDefault(emptyList())
+        } else emptyList()
+        val pool = WidgetHelpers.buildQuotePool(
+            category = userPrefs.quoteCategory,
+            activeMantras = activeMantras,
+            favoriteQuotes = favoriteQuotes,
+            sourceMode = sourceMode
+        )
         WidgetHelpers.advanceSyncedQuoteIndex(
             context = context,
             category = userPrefs.quoteCategory,

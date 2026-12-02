@@ -101,6 +101,7 @@ fun SettingsScreen(
     onNavigateToWidgetStudio: (() -> Unit)? = null,
     onNavigateToBlocker: (() -> Unit)? = null,
     onNavigateToMascots: (() -> Unit)? = null,
+    onNavigateToCustomizeWorkspace: (() -> Unit)? = null,
     backupStats: com.drnitz.youcan.data.repository.BackupStats? = null,
     onExportBackup: ((java.io.OutputStream, (Result<Int>) -> Unit) -> Unit)? = null,
     onImportBackup: ((java.io.InputStream, (Result<Int>) -> Unit) -> Unit)? = null,
@@ -396,10 +397,12 @@ fun SettingsScreen(
                 context = context,
                 userPreferences = userPreferences,
                 twoColumnLayout = twoColumns,
+                startScreenTitle = userPreferences.resolveWorkspace().startModule?.title ?: "Settings",
                 onRequestOverlayPermission = { showOverlayDisclosure = true },
                 onRequestUsagePermission = { showUsageDisclosure = true },
                 onSetFloatingDock = onSetFloatingDock,
                 onSetIslandPill = onSetIslandPill,
+                onNavigateToCustomizeWorkspace = onNavigateToCustomizeWorkspace,
                 onNavigateToBlocker = onNavigateToBlocker,
                 onNavigateToMascots = onNavigateToMascots,
                 onNavigateToWidgetStudio = onNavigateToWidgetStudio
@@ -453,7 +456,6 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Left Master Category Rail
             LazyColumn(
                 state = railListState,
                 modifier = Modifier
@@ -525,7 +527,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Right Detail Pane
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(0.64f)
@@ -628,7 +629,6 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Compact Search + Category Jump Controls
             item(key = "settings_controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsSearchBar(

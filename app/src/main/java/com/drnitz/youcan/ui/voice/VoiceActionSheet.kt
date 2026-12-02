@@ -422,7 +422,6 @@ fun VoiceActionSheet(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1427,7 +1426,6 @@ fun VoiceActionSheet(
                         )
                     }
 
-                    // Action Buttons: Cancel & Save Now
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)

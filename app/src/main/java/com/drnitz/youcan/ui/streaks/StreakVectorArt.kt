@@ -159,7 +159,6 @@ fun StreakFlameEmblem(
                 )
             )
 
-            // Carved inner flame negative-space teardrop matching reference vector styling
             innerCutoutPath.reset()
             val innerTopY = h * 0.44f
             val innerBottomY = h * 0.72f

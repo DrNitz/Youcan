@@ -99,11 +99,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -154,7 +156,11 @@ import com.drnitz.youcan.ui.navigation.DynamicHorizonCapsule
 import com.drnitz.youcan.ui.navigation.ExpandableSideBar
 import com.drnitz.youcan.ui.navigation.QuickActionHubSheet
 import com.drnitz.youcan.ui.navigation.SideBarCollapsedWidth
+import com.drnitz.youcan.ui.navigation.effectiveStartDestination
+import com.drnitz.youcan.ui.navigation.isDestinationAllowed
+import com.drnitz.youcan.ui.navigation.sideBarDestinations
 import com.drnitz.youcan.ui.reminders.AddReminderDialog
+import com.drnitz.youcan.ui.settings.CustomizeWorkspaceScreen
 import com.drnitz.youcan.ui.settings.SettingsScreen
 import com.drnitz.youcan.ui.settings.SettingsViewModel
 import com.drnitz.youcan.ui.streaks.StreaksScreen
@@ -183,6 +189,7 @@ enum class AppDestination(val title: String, val icon: ImageVector) {
     MASCOTS("Mascots", Icons.Rounded.Face),
     WIDGET_STUDIO("Widget Studio", AppIcons.LayoutGrid),
     SETTINGS("Settings", AppIcons.Settings),
+    CUSTOMIZE_WORKSPACE("Workspace", Icons.Rounded.Tune),
     MORE("More", AppIcons.Ellipsis)
 }
 
@@ -191,6 +198,7 @@ class MainActivity : ComponentActivity() {
     private val app by lazy { application as YoucanApplication }
     private val viewModelFactory by lazy { YoucanViewModelFactory(this) }
     private var initialDestination = mutableStateOf(AppDestination.HOME)
+    private var hasExplicitDeepLink = mutableStateOf(false)
     private var deepLinkNonce = mutableStateOf(0)
     private var deepLinkQuickAction = mutableStateOf<DeepLinkQuickAction?>(null)
     private var requestedTasksTab = mutableStateOf(0)
@@ -220,7 +228,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val userPrefs by app.preferences.userPreferencesFlow.collectAsStateWithLifecycle(UserPreferences())
+            val loadedPrefs by app.preferences.userPreferencesFlow.collectAsStateWithLifecycle(initialValue = null)
+            val userPrefs = loadedPrefs ?: UserPreferences()
             val systemInDark = isSystemInDarkTheme()
             val isDark = userPrefs.isDarkMode ?: systemInDark
 
@@ -230,16 +239,38 @@ class MainActivity : ComponentActivity() {
                 pomodoroTheme = userPrefs.pomodoroTheme,
                 themeStyle = userPrefs.themeStyle
             ) {
-                MainAppScaffold(
-                    initialDestination = initialDestination.value,
-                    deepLinkNonce = deepLinkNonce.value,
-                    deepLinkQuickAction = deepLinkQuickAction.value,
-                    requestedTasksTab = requestedTasksTab.value,
-                    onConsumeDeepLinkAction = { deepLinkQuickAction.value = null },
-                    userPreferences = userPrefs,
-                    viewModelFactory = viewModelFactory,
-                    isDarkMode = isDark
-                )
+                if (loadedPrefs != null) {
+                    val workspace = remember(userPrefs) { userPrefs.resolveWorkspace() }
+                    val resolvedInitialDest = if (hasExplicitDeepLink.value) {
+                        initialDestination.value
+                    } else {
+                        workspace.effectiveStartDestination()
+                    }
+                    val resolvedTasksTab = if (hasExplicitDeepLink.value) {
+                        requestedTasksTab.value
+                    } else {
+                        workspace.startTasksTab
+                    }
+                    MainAppScaffold(
+                        initialDestination = resolvedInitialDest,
+                        deepLinkNonce = deepLinkNonce.value,
+                        deepLinkQuickAction = deepLinkQuickAction.value,
+                        requestedTasksTab = resolvedTasksTab,
+                        onConsumeDeepLinkAction = {
+                            deepLinkQuickAction.value = null
+                            hasExplicitDeepLink.value = false
+                        },
+                        userPreferences = userPrefs,
+                        viewModelFactory = viewModelFactory,
+                        isDarkMode = isDark
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                }
             }
         }
     }
@@ -262,57 +293,80 @@ class MainActivity : ComponentActivity() {
             is VoiceCommandHandler.VoiceAction.StartTimer,
             is VoiceCommandHandler.VoiceAction.OpenTimer -> {
                 initialDestination.value = AppDestination.TIMER
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenStats -> {
                 initialDestination.value = AppDestination.ANALYTICS
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenWidgetStudio -> {
                 initialDestination.value = AppDestination.WIDGET_STUDIO
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.AddCountdown -> {
                 initialDestination.value = AppDestination.COUNTDOWNS
                 deepLinkQuickAction.value = DeepLinkQuickAction.ADD_COUNTDOWN
+                hasExplicitDeepLink.value = true
                 deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenCountdowns -> {
                 initialDestination.value = AppDestination.COUNTDOWNS
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenStreaks -> {
                 initialDestination.value = AppDestination.STREAKS
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenUsage -> {
                 initialDestination.value = AppDestination.USAGE
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenBlocker -> {
                 initialDestination.value = AppDestination.BLOCKER
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenSettings -> {
                 initialDestination.value = AppDestination.SETTINGS
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.AddReminder -> {
                 requestedTasksTab.value = 1
                 initialDestination.value = AppDestination.TASKS
                 deepLinkQuickAction.value = DeepLinkQuickAction.ADD_REMINDER
+                hasExplicitDeepLink.value = true
                 deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenReminders -> {
                 requestedTasksTab.value = 1
                 initialDestination.value = AppDestination.TASKS
+                hasExplicitDeepLink.value = true
                 deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.AddTask -> {
                 requestedTasksTab.value = 0
                 initialDestination.value = AppDestination.TASKS
                 deepLinkQuickAction.value = DeepLinkQuickAction.ADD_TASK
+                hasExplicitDeepLink.value = true
                 deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenTasks -> {
                 requestedTasksTab.value = 0
                 initialDestination.value = AppDestination.TASKS
+                hasExplicitDeepLink.value = true
                 deepLinkNonce.value++
             }
             is VoiceCommandHandler.VoiceAction.OpenHome -> {
                 initialDestination.value = AppDestination.HOME
+                hasExplicitDeepLink.value = true
+                deepLinkNonce.value++
             }
             else -> {}
         }
@@ -342,7 +396,24 @@ fun MainAppScaffold(
     val streakData by homeVm.streakData.collectAsStateWithLifecycle()
     val mascotVm: MascotViewModel = viewModel(factory = viewModelFactory)
 
-    var currentDestination by remember { mutableStateOf(initialDestination) }
+    val workspace = remember(userPreferences) { userPreferences.resolveWorkspace() }
+    val homeStartDest = remember(workspace) { workspace.effectiveStartDestination() }
+
+    var currentDestinationName by rememberSaveable { mutableStateOf(initialDestination.name) }
+    var currentDestination by remember {
+        mutableStateOf(
+            AppDestination.entries.firstOrNull { it.name == currentDestinationName } ?: homeStartDest
+        )
+    }
+    fun navigateTo(dest: AppDestination) {
+        currentDestination = dest
+        currentDestinationName = dest.name
+    }
+
+    var customizeReturnDestName by rememberSaveable { mutableStateOf(AppDestination.SETTINGS.name) }
+    var activeTasksTab by rememberSaveable { mutableIntStateOf(requestedTasksTab) }
+    var lastHandledDeepLinkNonce by rememberSaveable { mutableIntStateOf(0) }
+
     var sideBarExpanded by rememberSaveable { mutableStateOf(widthClass == AppWindowWidthClass.EXPANDED) }
     val haptic = rememberHapticFeedback()
     var showQuickActionSheet by rememberSaveable { mutableStateOf(false) }
@@ -353,27 +424,44 @@ fun MainAppScaffold(
     var initialVoicePushToTalk by rememberSaveable { mutableStateOf(false) }
     var showOnboardingCreatorSheet by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(initialDestination, deepLinkNonce, deepLinkQuickAction) {
-        currentDestination = initialDestination
-        when (deepLinkQuickAction) {
-            MainActivity.DeepLinkQuickAction.ADD_TASK -> {
-                showQuickAddTaskDialog = true
-                onConsumeDeepLinkAction()
+    LaunchedEffect(deepLinkNonce, deepLinkQuickAction, initialDestination, requestedTasksTab) {
+        if (deepLinkNonce > lastHandledDeepLinkNonce || deepLinkQuickAction != null) {
+            lastHandledDeepLinkNonce = deepLinkNonce
+            navigateTo(initialDestination)
+            activeTasksTab = requestedTasksTab
+            when (deepLinkQuickAction) {
+                MainActivity.DeepLinkQuickAction.ADD_TASK -> {
+                    showQuickAddTaskDialog = true
+                    onConsumeDeepLinkAction()
+                }
+                MainActivity.DeepLinkQuickAction.ADD_COUNTDOWN -> {
+                    showQuickAddCountdownDialog = true
+                    onConsumeDeepLinkAction()
+                }
+                MainActivity.DeepLinkQuickAction.ADD_REMINDER -> {
+                    showQuickAddReminderDialog = true
+                    onConsumeDeepLinkAction()
+                }
+                null -> {
+                    onConsumeDeepLinkAction()
+                }
             }
-            MainActivity.DeepLinkQuickAction.ADD_COUNTDOWN -> {
-                showQuickAddCountdownDialog = true
-                onConsumeDeepLinkAction()
-            }
-            MainActivity.DeepLinkQuickAction.ADD_REMINDER -> {
-                showQuickAddReminderDialog = true
-                onConsumeDeepLinkAction()
-            }
-            null -> {}
         }
     }
 
-    BackHandler(enabled = currentDestination != AppDestination.HOME) {
-        currentDestination = AppDestination.HOME
+    LaunchedEffect(workspace) {
+        if (!workspace.isDestinationAllowed(currentDestination)) {
+            navigateTo(homeStartDest)
+        }
+    }
+
+    BackHandler(enabled = currentDestination != homeStartDest) {
+        if (currentDestination == AppDestination.CUSTOMIZE_WORKSPACE) {
+            val backDest = AppDestination.entries.firstOrNull { it.name == customizeReturnDestName } ?: homeStartDest
+            navigateTo(backDest)
+        } else {
+            navigateTo(homeStartDest)
+        }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -388,20 +476,7 @@ fun MainAppScaffold(
         }
     }
 
-    val visibleItems = remember {
-        listOf(
-            AppDestination.HOME,
-            AppDestination.TIMER,
-            AppDestination.STREAKS,
-            AppDestination.COUNTDOWNS,
-            AppDestination.ANALYTICS,
-            AppDestination.TASKS,
-            AppDestination.USAGE,
-            AppDestination.MASCOTS,
-            AppDestination.WIDGET_STUDIO,
-            AppDestination.SETTINGS
-        )
-    }
+    val visibleItems = remember(workspace) { workspace.sideBarDestinations() }
 
     val timerSnapshot by TimerStateManager.snapshot.collectAsStateWithLifecycle()
     val isFocusTimerRunning = timerSnapshot.status == TimerStatus.RUNNING
@@ -443,7 +518,10 @@ fun MainAppScaffold(
     }
 
     val onSelectNavDest: (AppDestination) -> Unit = { dest ->
-        currentDestination = dest
+        if (dest == AppDestination.TASKS) {
+            activeTasksTab = workspace.startTasksTab
+        }
+        navigateTo(dest)
         sideBarExpanded = false
     }
 
@@ -467,6 +545,7 @@ fun MainAppScaffold(
                 AppDestination.MASCOTS,
                 AppDestination.WIDGET_STUDIO,
                 AppDestination.SETTINGS,
+                AppDestination.CUSTOMIZE_WORKSPACE,
                 AppDestination.MORE
             )
         }
@@ -507,12 +586,12 @@ fun MainAppScaffold(
             when (dest) {
                 AppDestination.TIMER -> {
                     val timerVm: TimerViewModel = viewModel(factory = viewModelFactory)
-                    TimerScreen(
-                        userPreferences = userPreferences,
-                        viewModel = timerVm,
-                        onNavigateToCountdowns = { currentDestination = AppDestination.COUNTDOWNS },
-                        onNavigateToBlocker = { currentDestination = AppDestination.BLOCKER }
-                    )
+                        TimerScreen(
+                            userPreferences = userPreferences,
+                            viewModel = timerVm,
+                            onNavigateToCountdowns = { navigateTo(AppDestination.COUNTDOWNS) },
+                            onNavigateToBlocker = { navigateTo(AppDestination.BLOCKER) }
+                        )
                 }
                 AppDestination.HOME -> {
                     val nearestCountdown by homeVm.nearestCountdown.collectAsStateWithLifecycle()
@@ -540,26 +619,27 @@ fun MainAppScaffold(
                             sessions = sessions,
                             dailyGoalMinutes = userPreferences.dailyStudyGoalMinutes,
                             onStartFocus = {
-                                currentDestination = AppDestination.TIMER
+                                navigateTo(AppDestination.TIMER)
                                 FocusTimerService.startTimer(context)
                             },
                             onNavigateToStreaks = {
-                                currentDestination = AppDestination.STREAKS
+                                navigateTo(AppDestination.STREAKS)
                             },
                             onNavigateToCountdowns = {
-                                currentDestination = AppDestination.COUNTDOWNS
+                                navigateTo(AppDestination.COUNTDOWNS)
                             },
                             onNavigateToAnalytics = {
-                                currentDestination = AppDestination.ANALYTICS
+                                navigateTo(AppDestination.ANALYTICS)
                             },
                             onNavigateToTasks = {
-                                currentDestination = AppDestination.TASKS
+                                activeTasksTab = workspace.startTasksTab
+                                navigateTo(AppDestination.TASKS)
                             },
                             onNavigateToBlocker = {
-                                currentDestination = AppDestination.BLOCKER
+                                navigateTo(AppDestination.BLOCKER)
                             },
                             onNavigateToWidgetStudio = {
-                                currentDestination = AppDestination.WIDGET_STUDIO
+                                navigateTo(AppDestination.WIDGET_STUDIO)
                             },
                             onTogglePlan = { plan -> homeVm.togglePlan(plan) },
                             onDeletePlan = { plan -> homeVm.deletePlan(plan) },
@@ -592,8 +672,12 @@ fun MainAppScaffold(
                             onToggleFavoriteQuote = { text, author, cat ->
                                 homeVm.toggleFavoriteQuote(text, author, cat)
                             },
+                            onRemoveFavoriteQuote = { fav -> homeVm.removeFavoriteQuote(fav) },
                             onAddUserMantra = { mantra -> homeVm.addUserMantra(mantra) },
-                            onQuoteCategoryChanged = { cat -> homeVm.setQuoteCategory(cat) }
+                            onToggleUserMantra = { mantra -> homeVm.toggleUserMantra(mantra) },
+                            onDeleteUserMantra = { mantra -> homeVm.deleteUserMantra(mantra) },
+                            onQuoteCategoryChanged = { cat -> homeVm.setQuoteCategory(cat) },
+                            workspace = workspace
                         )
                     }
                 }
@@ -622,7 +706,7 @@ fun MainAppScaffold(
 
                     MoreSubScreenContainer(
                         title = "Countdowns",
-                        onBack = { currentDestination = AppDestination.HOME },
+                        onBack = { navigateTo(homeStartDest) },
                         actions = {
                             IconButton(
                                 onClick = {
@@ -647,7 +731,7 @@ fun MainAppScaffold(
                             onToggleReminderOffset = { item, offset -> countdownsVm.toggleReminderOffset(item, offset) },
                             onStartFocus = { subject ->
                                 FocusTimerService.startTimer(context = context, subject = subject, customDurationMinutes = 25)
-                                currentDestination = AppDestination.TIMER
+                                navigateTo(AppDestination.TIMER)
                             }
                         )
                     }
@@ -660,7 +744,7 @@ fun MainAppScaffold(
 
                     MoreSubScreenContainer(
                         title = "Study Analytics",
-                        onBack = { currentDestination = AppDestination.HOME },
+                        onBack = { navigateTo(homeStartDest) },
                         actions = {
                             IconButton(
                                 onClick = {
@@ -724,7 +808,7 @@ fun MainAppScaffold(
                                     subject = task.task,
                                     customDurationMinutes = durationMins
                                 )
-                                currentDestination = AppDestination.TIMER
+                                navigateTo(AppDestination.TIMER)
                             },
                             onToggleSubTask = { task, subTaskId ->
                                 tasksVm.toggleSubTask(task, subTaskId)
@@ -763,7 +847,9 @@ fun MainAppScaffold(
                             onRescheduleReminder = { item, title, hour, minute, daysOfWeek, oneOffDate ->
                                 tasksVm.rescheduleReminder(item, title, hour, minute, daysOfWeek, oneOffDate)
                             },
-                            initialTab = requestedTasksTab
+                            initialTab = activeTasksTab,
+                            showScheduleTab = workspace.isTasksEnabled,
+                            showRemindersTab = workspace.isRemindersEnabled
                         )
                     }
                 }
@@ -785,7 +871,7 @@ fun MainAppScaffold(
 
                     MoreSubScreenContainer(
                         title = "App Usage",
-                        onBack = { currentDestination = AppDestination.HOME },
+                        onBack = { navigateTo(homeStartDest) },
                         actions = {
                             IconButton(onClick = { usageVm.applyPresets() }) {
                                 Icon(
@@ -827,8 +913,8 @@ fun MainAppScaffold(
                     AdaptiveScreenWrapper {
                         com.drnitz.youcan.ui.blocker.AppBlockerScreen(
                             viewModel = blockerVm,
-                            onOpenMascotStudio = { currentDestination = AppDestination.MASCOTS },
-                            onNavigateBack = { currentDestination = AppDestination.HOME }
+                            onOpenMascotStudio = { navigateTo(AppDestination.MASCOTS) },
+                            onNavigateBack = { navigateTo(homeStartDest) }
                         )
                     }
                 }
@@ -836,7 +922,7 @@ fun MainAppScaffold(
                     val settingsVm: SettingsViewModel = viewModel(factory = viewModelFactory)
                     MoreSubScreenContainer(
                         title = "Focus Mascots",
-                        onBack = { currentDestination = AppDestination.HOME }
+                        onBack = { navigateTo(homeStartDest) }
                     ) {
                         MascotStudioScreen(
                             viewModel = mascotVm,
@@ -849,7 +935,7 @@ fun MainAppScaffold(
                     AdaptiveScreenWrapper {
                         com.drnitz.youcan.widget.WidgetStudioScreen(
                             isConfigActivity = false,
-                            onBack = { currentDestination = AppDestination.HOME }
+                            onBack = { navigateTo(homeStartDest) }
                         )
                     }
                 }
@@ -860,7 +946,7 @@ fun MainAppScaffold(
 
                     MoreSubScreenContainer(
                         title = "Settings",
-                        onBack = { currentDestination = AppDestination.HOME }
+                        onBack = { navigateTo(homeStartDest) }
                     ) {
                         SettingsScreen(
                             userPreferences = userPrefs,
@@ -884,21 +970,44 @@ fun MainAppScaffold(
                             onSetDarkMode = { isDark -> settingsVm.setDarkMode(isDark) },
                             onSetNeuralAsrEnabled = { enabled -> settingsVm.setNeuralAsrEnabled(enabled) },
                             onNavigateToWidgetStudio = {
-                                currentDestination = AppDestination.WIDGET_STUDIO
+                                navigateTo(AppDestination.WIDGET_STUDIO)
                             },
                             onNavigateToBlocker = {
-                                currentDestination = AppDestination.BLOCKER
+                                navigateTo(AppDestination.BLOCKER)
                             },
                             onNavigateToMascots = {
-                                currentDestination = AppDestination.MASCOTS
+                                navigateTo(AppDestination.MASCOTS)
+                            },
+                            onNavigateToCustomizeWorkspace = {
+                                customizeReturnDestName = AppDestination.SETTINGS.name
+                                navigateTo(AppDestination.CUSTOMIZE_WORKSPACE)
                             }
+                        )
+                    }
+                }
+                AppDestination.CUSTOMIZE_WORKSPACE -> {
+                    val settingsVm: SettingsViewModel = viewModel(factory = viewModelFactory)
+                    MoreSubScreenContainer(
+                        title = "Start Screen & Features",
+                        onBack = {
+                            val backDest = AppDestination.entries.firstOrNull {
+                                it.name == customizeReturnDestName
+                            } ?: homeStartDest
+                            navigateTo(backDest)
+                        }
+                    ) {
+                        CustomizeWorkspaceScreen(
+                            workspace = workspace,
+                            onSelectPreset = { preset -> settingsVm.applyWorkspacePreset(preset) },
+                            onReorderModules = { order -> settingsVm.setFeatureModuleOrder(order) },
+                            onToggleModule = { module, enabled -> settingsVm.setFeatureModuleEnabled(module, enabled) }
                         )
                     }
                 }
                 AppDestination.MORE -> {
                     AdaptiveScreenWrapper {
                         MoreHubScreen(
-                            onSelect = { sub -> currentDestination = sub }
+                            onSelect = { sub -> navigateTo(sub) }
                         )
                     }
                 }
@@ -935,7 +1044,7 @@ fun MainAppScaffold(
                     focusSecondsRemaining = timerSnapshot.remainingSeconds,
                     pendingTasksCount = pendingTasksCount,
                     onHeaderClick = {
-                        currentDestination = AppDestination.TIMER
+                        navigateTo(homeStartDest)
                         sideBarExpanded = false
                     },
                     onVoiceTap = {
@@ -987,7 +1096,6 @@ fun MainAppScaffold(
             }
         }
     } else {
-        // Compact Phone Layout: Pure Edge-to-Edge Minimalist Interface with Unified Hub FAB
         val showFab = !isFocusScreensaverActive && currentDestination != AppDestination.WIDGET_STUDIO
 
         Box(
@@ -1077,8 +1185,21 @@ fun MainAppScaffold(
             currentDestination = currentDestination,
             onNavigate = { dest ->
                 showQuickActionSheet = false
-                currentDestination = dest
+                navigateTo(dest)
             },
+            onNavigateWithTasksTab = { dest, tab ->
+                showQuickActionSheet = false
+                if (tab != null) {
+                    activeTasksTab = tab
+                }
+                navigateTo(dest)
+            },
+            onOpenCustomize = {
+                showQuickActionSheet = false
+                customizeReturnDestName = currentDestinationName
+                navigateTo(AppDestination.CUSTOMIZE_WORKSPACE)
+            },
+            workspace = workspace,
             onNewTask = {
                 showQuickActionSheet = false
                 showQuickAddTaskDialog = true
@@ -1093,7 +1214,7 @@ fun MainAppScaffold(
             },
             onInstantFocus = {
                 showQuickActionSheet = false
-                currentDestination = AppDestination.TIMER
+                navigateTo(AppDestination.TIMER)
                 FocusTimerService.startTimer(context = context, customDurationMinutes = 25)
             },
             isFocusTimerRunning = isFocusTimerRunning,

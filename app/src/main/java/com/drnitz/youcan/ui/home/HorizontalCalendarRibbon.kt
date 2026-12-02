@@ -52,11 +52,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Addictive Themed Horizontal Calendar Ribbon ("Timeline Ribbon").
- *
- * Implements a 30-day snapping date carousel with spring scale bounce,
- * directional theme gradient fill on selection, and multi-colored status glow pips
- * (Tasks, Milestones, and Reminders).
+ * 30-day horizontal snapping calendar ribbon with task, milestone, and reminder dots.
  */
 @Composable
 fun HorizontalCalendarRibbon(

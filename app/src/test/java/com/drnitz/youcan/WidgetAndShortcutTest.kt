@@ -137,12 +137,40 @@ class WidgetAndShortcutTest {
     @Test
     fun widgetThemes_allHaveValidColorsAndAlphas() {
         val themes = WidgetBackgroundTheme.entries
-        assertEquals(6, themes.size)
+        assertEquals(8, themes.size)
 
         for (theme in themes) {
             assertTrue(theme.displayName.isNotBlank())
             assertTrue(theme.defaultAlpha in 0.5f..1.0f)
             assertTrue(theme.colorHex >= 0L)
+        }
+
+        val matte = WidgetBackgroundTheme.MATTE_BENTO
+        assertEquals("Matte Bento", matte.displayName)
+        assertEquals(0xFF22E568L, matte.accentHex)
+
+        val paper = WidgetBackgroundTheme.WARM_LIGHT_BENTO
+        assertTrue(paper.isLight)
+
+        val countdownStyles = com.drnitz.youcan.widget.CountdownWidgetStyle.entries
+        assertEquals(4, countdownStyles.size)
+        countdownStyles.forEach { style ->
+            assertTrue(style.displayName.isNotBlank())
+            assertTrue(style.subtitle.isNotBlank())
+        }
+
+        val scheduleStyles = com.drnitz.youcan.widget.ScheduleWidgetStyle.entries
+        assertEquals(4, scheduleStyles.size)
+        scheduleStyles.forEach { style ->
+            assertTrue(style.displayName.isNotBlank())
+            assertTrue(style.subtitle.isNotBlank())
+        }
+
+        val quoteStyles = com.drnitz.youcan.widget.QuoteWidgetStyle.entries
+        assertEquals(4, quoteStyles.size)
+        quoteStyles.forEach { style ->
+            assertTrue(style.displayName.isNotBlank())
+            assertTrue(style.subtitle.isNotBlank())
         }
 
         val frosted = WidgetBackgroundTheme.FROSTED_GLASS

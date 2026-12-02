@@ -74,18 +74,22 @@ import com.drnitz.youcan.core.util.rememberHapticFeedback
 import com.drnitz.youcan.data.local.entity.FavoriteQuoteEntity
 import com.drnitz.youcan.data.local.entity.FocusSessionEntity
 import com.drnitz.youcan.data.local.entity.UserMantraEntity
+import com.drnitz.youcan.domain.model.AppFeatureModule
 import com.drnitz.youcan.domain.model.CountdownItem
 import com.drnitz.youcan.domain.model.CountdownTimeCalculator
 import com.drnitz.youcan.domain.model.CountdownTimeRemaining
 import com.drnitz.youcan.domain.model.Quote
 import com.drnitz.youcan.domain.model.QuoteCategory
 import com.drnitz.youcan.domain.model.QuoteProvider
+import com.drnitz.youcan.domain.model.ResolvedWorkspace
 import com.drnitz.youcan.domain.model.ScheduleTimeRules
 import com.drnitz.youcan.domain.model.StreakData
 import com.drnitz.youcan.domain.model.StudyReminderItem
 import com.drnitz.youcan.domain.model.SubTask
 import com.drnitz.youcan.domain.model.TaskItem
 import com.drnitz.youcan.domain.model.TaskPriority
+import com.drnitz.youcan.domain.model.WorkspacePreset
+import com.drnitz.youcan.domain.model.resolveWorkspaceState
 import com.drnitz.youcan.service.timer.FocusTimerService
 import com.drnitz.youcan.ui.countdowns.AddCountdownDialog
 import com.drnitz.youcan.ui.navigation.AppIcons
@@ -99,13 +103,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Home Screen.
- *
- * Streamlined & Decluttered Architecture:
- * 1. Inspiring Wisdom Card (Eye-catching, tactile, micro-interactions).
- * 2. Beautified Focus Hero (Pure "Focus" + addictive "Start" CTA, zero clutter).
- * 3. Modern Calendar Strip (Month/year navigation, day capsules, multi-event indicators).
- * 4. All-In-One Date Expansion Deck (Tasks, Milestones & Reminders for selected date).
+ * Main workspace screen combining synced quotes, quick focus launcher, date calendar, and
+ * date-filtered tasks, milestones, and reminders filtered by enabled workspace modules.
  */
 @Composable
 fun HomeScreen(
@@ -163,8 +162,12 @@ fun HomeScreen(
     favoriteQuotes: List<FavoriteQuoteEntity> = emptyList(),
     userMantras: List<UserMantraEntity> = emptyList(),
     onToggleFavoriteQuote: (text: String, author: String, category: String) -> Unit = { _, _, _ -> },
+    onRemoveFavoriteQuote: (FavoriteQuoteEntity) -> Unit = {},
     onAddUserMantra: (String) -> Unit = {},
+    onToggleUserMantra: (UserMantraEntity) -> Unit = {},
+    onDeleteUserMantra: (UserMantraEntity) -> Unit = {},
     onQuoteCategoryChanged: (QuoteCategory) -> Unit = {},
+    workspace: ResolvedWorkspace = remember { resolveWorkspaceState(WorkspacePreset.FULL.id, null, emptyList()) },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -172,14 +175,24 @@ fun HomeScreen(
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showAddCountdownDialog by remember { mutableStateOf(false) }
     var showAddReminderDialog by remember { mutableStateOf(false) }
+    var showQuotesLibrarySheet by rememberSaveable { mutableStateOf(false) }
+    var initialQuotesLibraryTab by rememberSaveable { mutableStateOf(QuotesLibraryTab.FAVORITES) }
 
-    // Quotes logic: combine provider with mantras & keep synchronized with widgets
+    // Quotes logic: combine provider with mantras/favorites & keep synchronized with widgets
+    val quoteSyncRev by com.drnitz.youcan.widget.WidgetHelpers.syncedQuoteRevision.collectAsState()
+    val quoteSourceMode = remember(quoteSyncRev) {
+        com.drnitz.youcan.widget.WidgetHelpers.getQuoteSourceMode(context)
+    }
     val activeMantras = remember(userMantras) { userMantras.filter { it.isActive } }
-    val availableQuotes = remember(quoteCategory, activeMantras) {
-        com.drnitz.youcan.widget.WidgetHelpers.buildQuotePool(quoteCategory, activeMantras)
+    val availableQuotes = remember(quoteCategory, activeMantras, favoriteQuotes, quoteSourceMode) {
+        com.drnitz.youcan.widget.WidgetHelpers.buildQuotePool(
+            category = quoteCategory,
+            activeMantras = activeMantras,
+            favoriteQuotes = favoriteQuotes,
+            sourceMode = quoteSourceMode
+        )
     }
 
-    val quoteSyncRev by com.drnitz.youcan.widget.WidgetHelpers.syncedQuoteRevision.collectAsState()
     val quoteIndex = remember(quoteCategory, availableQuotes.size, quoteSyncRev) {
         com.drnitz.youcan.widget.WidgetHelpers.getSyncedQuoteIndex(
             context = context,
@@ -198,26 +211,34 @@ fun HomeScreen(
         currentQuote != null && favoriteQuotes.any { it.quoteText == currentQuote.text }
     }
 
-    // Dynamic Activity Indicators for Modern Calendar Strip
-    val taskDates = remember(allUpcomingTasks, plans) {
-        val fromAll = allUpcomingTasks.map { it.date }.toSet()
-        val fromPlans = plans.map { it.date }.toSet()
-        fromAll + fromPlans
+    val showTimerModule = workspace.isEnabled(AppFeatureModule.TIMER)
+    val showTasksModule = workspace.isEnabled(AppFeatureModule.TASKS)
+    val showCountdownsModule = workspace.isEnabled(AppFeatureModule.COUNTDOWNS)
+    val showRemindersModule = workspace.isEnabled(AppFeatureModule.REMINDERS)
+    val hasAnyPlannerModule = showTasksModule || showCountdownsModule || showRemindersModule
+
+    // Calendar strip dot indicators
+    val taskDates = remember(allUpcomingTasks, plans, showTasksModule) {
+        if (!showTasksModule) emptySet()
+        else allUpcomingTasks.map { it.date }.toSet() + plans.map { it.date }.toSet()
     }
 
-    val milestoneDates = remember(countdowns) {
-        countdowns.map {
+    val milestoneDates = remember(countdowns, showCountdownsModule) {
+        if (!showCountdownsModule) emptySet()
+        else countdowns.map {
             Instant.ofEpochMilli(it.targetEpochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
         }.toSet()
     }
 
-    val reminderDates = remember(allReminders, allUpcomingTasks) {
-        val taskReminderDates = allUpcomingTasks.filter { it.hasReminder }.map { it.date }.toSet()
-        val studyReminderDates = allReminders.mapNotNull { it.oneOffDate }.toSet()
-        taskReminderDates + studyReminderDates
+    val reminderDates = remember(allReminders, allUpcomingTasks, showRemindersModule) {
+        if (!showRemindersModule) emptySet()
+        else {
+            val taskReminderDates = allUpcomingTasks.filter { it.hasReminder }.map { it.date }.toSet()
+            val studyReminderDates = allReminders.mapNotNull { it.oneOffDate }.toSet()
+            taskReminderDates + studyReminderDates
+        }
     }
 
-    // Milestones falling on the selected date
     val milestonesOnSelectedDate = remember(countdowns, selectedDate) {
         val isToday = selectedDate == LocalDate.now()
         countdowns.filter { item ->
@@ -230,7 +251,6 @@ fun HomeScreen(
         }
     }
 
-    // Reminders falling on the selected date
     val remindersOnSelectedDate = remember(allReminders, selectedDate) {
         val dayOfWeekNum = selectedDate.dayOfWeek.value // 1=Mon..7=Sun
         allReminders.filter { reminder ->
@@ -259,26 +279,32 @@ fun HomeScreen(
     val bottomClearance = rememberBottomOverlayClearance()
     val currentDateTime = rememberCurrentMinuteDateTime()
 
-    val homeTabs = remember(plans.size, milestonesOnSelectedDate.size, remindersOnSelectedDate.size) {
-        listOf(
-            LiquidTabItem(
-                title = "All",
-                count = plans.size + milestonesOnSelectedDate.size + remindersOnSelectedDate.size
-            ),
-            LiquidTabItem(
-                title = "Schedule",
-                count = plans.size
-            ),
-            LiquidTabItem(
-                title = "Goals",
-                count = milestonesOnSelectedDate.size
-            ),
-            LiquidTabItem(
-                title = "Alerts",
-                count = remindersOnSelectedDate.size
-            )
-        )
+    // Tab codes: 0=All, 1=Schedule, 2=Goals, 3=Alerts
+    val tabEntries = remember(
+        plans.size,
+        milestonesOnSelectedDate.size,
+        remindersOnSelectedDate.size,
+        showTasksModule,
+        showCountdownsModule,
+        showRemindersModule
+    ) {
+        val specific = buildList {
+            if (showTasksModule) add(1 to LiquidTabItem(title = "Schedule", count = plans.size))
+            if (showCountdownsModule) add(2 to LiquidTabItem(title = "Goals", count = milestonesOnSelectedDate.size))
+            if (showRemindersModule) add(3 to LiquidTabItem(title = "Alerts", count = remindersOnSelectedDate.size))
+        }
+        val total = (if (showTasksModule) plans.size else 0) +
+            (if (showCountdownsModule) milestonesOnSelectedDate.size else 0) +
+            (if (showRemindersModule) remindersOnSelectedDate.size else 0)
+        if (specific.size >= 2) {
+            listOf(0 to LiquidTabItem(title = "All", count = total)) + specific
+        } else {
+            specific
+        }
     }
+    val safeTabIndex = selectedTabIndex.coerceIn(0, (tabEntries.size - 1).coerceAtLeast(0))
+    val activeTabCode = tabEntries.getOrNull(safeTabIndex)?.first ?: 0
+    val homeTabs = remember(tabEntries) { tabEntries.map { it.second } }
 
     val onRotateQuoteAction: () -> Unit = {
         if (availableQuotes.isNotEmpty()) {
@@ -300,8 +326,32 @@ fun HomeScreen(
         onStartFocus()
     }
 
+    val openQuotesLibrary: (QuotesLibraryTab) -> Unit = { tab ->
+        initialQuotesLibraryTab = tab
+        showQuotesLibrarySheet = true
+    }
+
+    val homeQuoteCard: @Composable (Modifier) -> Unit = { cardModifier ->
+        InspiringQuoteCard(
+            quote = currentQuote,
+            isFavorite = isQuoteFavorited,
+            favoriteCount = favoriteQuotes.size,
+            customCount = userMantras.size,
+            sourceMode = quoteSourceMode,
+            onRotateQuote = onRotateQuoteAction,
+            onToggleFavorite = {
+                currentQuote?.let {
+                    onToggleFavoriteQuote(it.text, it.author, it.category.name)
+                }
+            },
+            onOpenFavoritesLibrary = { openQuotesLibrary(QuotesLibraryTab.FAVORITES) },
+            onOpenCustomQuotes = { openQuotesLibrary(QuotesLibraryTab.CUSTOM) },
+            modifier = cardModifier
+        )
+    }
+
     if (widthClass == AppWindowWidthClass.EXPANDED) {
-        // Expanded desktop / large tablet layout: calm 2-pane split (Wisdom + Focus + Calendar | Date Deck)
+        // Two-pane tablet/desktop split: left pane holds quote, focus hero, and calendar; right holds date deck.
         Row(
             modifier = modifier
                 .fillMaxSize()
@@ -318,50 +368,53 @@ fun HomeScreen(
             ) {
                 if (currentQuote != null) {
                     item {
-                        InspiringQuoteCard(
-                            quote = currentQuote,
-                            isFavorite = isQuoteFavorited,
-                            onRotateQuote = onRotateQuoteAction,
-                            onToggleFavorite = {
-                                onToggleFavoriteQuote(currentQuote.text, currentQuote.author, currentQuote.category.name)
-                            }
+                        homeQuoteCard(Modifier)
+                    }
+                }
+                if (showTimerModule) {
+                    item {
+                        HomeFocusHeroCard(onQuickFocusStart = onQuickFocusStart)
+                    }
+                }
+                if (hasAnyPlannerModule) {
+                    item {
+                        ModernCalendarStrip(
+                            selectedDate = selectedDate,
+                            onDateSelected = onDateSelected,
+                            taskDates = taskDates,
+                            milestoneDates = milestoneDates,
+                            reminderDates = reminderDates
                         )
                     }
                 }
-                item {
-                    HomeFocusHeroCard(onQuickFocusStart = onQuickFocusStart)
-                }
-                item {
-                    ModernCalendarStrip(
-                        selectedDate = selectedDate,
-                        onDateSelected = onDateSelected,
-                        taskDates = taskDates,
-                        milestoneDates = milestoneDates,
-                        reminderDates = reminderDates
-                    )
-                }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1.25f)
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(top = 12.dp, bottom = bottomClearance),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item {
-                    LiquidTabs(
-                        tabs = homeTabs,
-                        selectedIndex = selectedTabIndex,
-                        onTabSelected = { selectedTabIndex = it }
-                    )
-                }
-                item {
-                    HomeDateExpansionDeck(
-                        selectedDate = selectedDate,
-                        selectedDateFormatted = selectedDateFormatted,
-                        selectedTabIndex = selectedTabIndex,
-                        plans = plans,
+            if (hasAnyPlannerModule) {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = bottomClearance),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (homeTabs.size > 1) {
+                        item {
+                            LiquidTabs(
+                                tabs = homeTabs,
+                                selectedIndex = safeTabIndex,
+                                onTabSelected = { selectedTabIndex = it }
+                            )
+                        }
+                    }
+                    item {
+                        HomeDateExpansionDeck(
+                            selectedDate = selectedDate,
+                            selectedDateFormatted = selectedDateFormatted,
+                            selectedTabIndex = activeTabCode,
+                            showTasksModule = showTasksModule,
+                            showCountdownsModule = showCountdownsModule,
+                            showRemindersModule = showRemindersModule,
+                            plans = plans,
                         milestonesOnSelectedDate = milestonesOnSelectedDate,
                         remindersOnSelectedDate = remindersOnSelectedDate,
                         now = currentDateTime,
@@ -384,7 +437,8 @@ fun HomeScreen(
                             onStartFocus()
                         },
                         onCopyPlanToTomorrow = onCopyPlanToTomorrow
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -396,76 +450,66 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomClearance),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (widthClass == AppWindowWidthClass.MEDIUM && currentQuote != null) {
-                // Medium (foldables / small tablets): pair Quote & Focus Hero side-by-side
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        InspiringQuoteCard(
-                            quote = currentQuote,
-                            isFavorite = isQuoteFavorited,
-                            onRotateQuote = onRotateQuoteAction,
-                            onToggleFavorite = {
-                                onToggleFavoriteQuote(currentQuote.text, currentQuote.author, currentQuote.category.name)
-                            },
-                            modifier = Modifier.weight(1.1f)
-                        )
-                        HomeFocusHeroCard(
-                            onQuickFocusStart = onQuickFocusStart,
-                            modifier = Modifier.weight(0.9f)
-                        )
-                    }
-                }
-            } else {
-                // Compact phone vertical rhythm
-                if (currentQuote != null) {
-                    item {
-                        InspiringQuoteCard(
-                            quote = currentQuote,
-                            isFavorite = isQuoteFavorited,
-                            onRotateQuote = onRotateQuoteAction,
-                            onToggleFavorite = {
-                                onToggleFavoriteQuote(currentQuote.text, currentQuote.author, currentQuote.category.name)
+                    if (widthClass == AppWindowWidthClass.MEDIUM && currentQuote != null) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                homeQuoteCard(Modifier.weight(if (showTimerModule) 1.1f else 1f))
+                                if (showTimerModule) {
+                                    HomeFocusHeroCard(
+                                        onQuickFocusStart = onQuickFocusStart,
+                                        modifier = Modifier.weight(0.9f)
+                                    )
+                                }
                             }
-                        )
+                        }
+                    } else {
+                        if (currentQuote != null) {
+                            item {
+                                homeQuoteCard(Modifier)
+                            }
+                        }
+
+                        if (showTimerModule) {
+                            item {
+                                HomeFocusHeroCard(onQuickFocusStart = onQuickFocusStart)
+                            }
+                        }
                     }
-                }
 
-                item {
-                    HomeFocusHeroCard(onQuickFocusStart = onQuickFocusStart)
-                }
-            }
+                    if (hasAnyPlannerModule) {
+                        item {
+                            ModernCalendarStrip(
+                                selectedDate = selectedDate,
+                                onDateSelected = onDateSelected,
+                                taskDates = taskDates,
+                                milestoneDates = milestoneDates,
+                                reminderDates = reminderDates
+                            )
+                        }
 
-            // Modern Calendar Strip (Snapping horizontal calendar with week navigation)
-            item {
-                ModernCalendarStrip(
-                    selectedDate = selectedDate,
-                    onDateSelected = onDateSelected,
-                    taskDates = taskDates,
-                    milestoneDates = milestoneDates,
-                    reminderDates = reminderDates
-                )
-            }
+                        if (homeTabs.size > 1) {
+                            item {
+                                LiquidTabs(
+                                    tabs = homeTabs,
+                                    selectedIndex = safeTabIndex,
+                                    onTabSelected = { selectedTabIndex = it }
+                                )
+                            }
+                        }
 
-            // Liquid Tabs below the calendar
-            item {
-                LiquidTabs(
-                    tabs = homeTabs,
-                    selectedIndex = selectedTabIndex,
-                    onTabSelected = { selectedTabIndex = it }
-                )
-            }
-
-            // All-In-One Date Expansion Deck (Tasks + Milestones + Reminders)
-            item {
-                HomeDateExpansionDeck(
-                    selectedDate = selectedDate,
-                    selectedDateFormatted = selectedDateFormatted,
-                    selectedTabIndex = selectedTabIndex,
-                    plans = plans,
+                        item {
+                            HomeDateExpansionDeck(
+                                selectedDate = selectedDate,
+                                selectedDateFormatted = selectedDateFormatted,
+                                selectedTabIndex = activeTabCode,
+                                showTasksModule = showTasksModule,
+                                showCountdownsModule = showCountdownsModule,
+                                showRemindersModule = showRemindersModule,
+                                plans = plans,
                     milestonesOnSelectedDate = milestonesOnSelectedDate,
                     remindersOnSelectedDate = remindersOnSelectedDate,
                     now = currentDateTime,
@@ -490,6 +534,7 @@ fun HomeScreen(
                     onCopyPlanToTomorrow = onCopyPlanToTomorrow
                 )
             }
+        }
         }
     }
 
@@ -521,6 +566,82 @@ fun HomeScreen(
                 onAddReminder(title, hour, minute, daysOfWeek, oneOffDate)
                 showAddReminderDialog = false
             }
+        )
+    }
+
+    if (showQuotesLibrarySheet) {
+        val showQuoteInPool: (
+            quoteText: String,
+            fallbackMode: com.drnitz.youcan.widget.QuoteSourceMode,
+            mantrasList: List<UserMantraEntity>
+        ) -> Unit = { quoteText, fallbackMode, mantrasList ->
+            val currentPool = com.drnitz.youcan.widget.WidgetHelpers.buildQuotePool(
+                category = quoteCategory,
+                activeMantras = mantrasList,
+                favoriteQuotes = favoriteQuotes,
+                sourceMode = quoteSourceMode
+            )
+            val directIdx = currentPool.indexOfFirst { it.text == quoteText }
+            val (resolvedPool, resolvedIdx) = if (directIdx >= 0) {
+                currentPool to directIdx
+            } else {
+                com.drnitz.youcan.widget.WidgetHelpers.setQuoteSourceMode(context, fallbackMode)
+                val updatedPool = com.drnitz.youcan.widget.WidgetHelpers.buildQuotePool(
+                    category = quoteCategory,
+                    activeMantras = mantrasList,
+                    favoriteQuotes = favoriteQuotes,
+                    sourceMode = fallbackMode
+                )
+                updatedPool to updatedPool.indexOfFirst { it.text == quoteText }.coerceAtLeast(0)
+            }
+            com.drnitz.youcan.widget.WidgetHelpers.setSyncedQuoteIndex(
+                context = context,
+                category = quoteCategory,
+                index = resolvedIdx,
+                totalQuotes = resolvedPool.size
+            )
+            com.drnitz.youcan.widget.WidgetUpdateHelper.updateQuoteWidgets(context)
+        }
+
+        QuotesLibrarySheet(
+            favoriteQuotes = favoriteQuotes,
+            userMantras = userMantras,
+            sourceMode = quoteSourceMode,
+            currentQuoteText = currentQuote?.text,
+            initialTab = initialQuotesLibraryTab,
+            onDismiss = { showQuotesLibrarySheet = false },
+            onSelectSourceMode = { newMode ->
+                com.drnitz.youcan.widget.WidgetHelpers.setQuoteSourceMode(context, newMode)
+                com.drnitz.youcan.widget.WidgetUpdateHelper.updateQuoteWidgets(context)
+            },
+            onShowFavoriteQuote = { favorite ->
+                showQuoteInPool(
+                    favorite.quoteText,
+                    com.drnitz.youcan.widget.QuoteSourceMode.FAVORITES_ONLY,
+                    activeMantras
+                )
+            },
+            onRemoveFavoriteQuote = onRemoveFavoriteQuote,
+            onAddCustomQuotes = { quotesList ->
+                quotesList.forEach { quoteText -> onAddUserMantra(quoteText) }
+            },
+            onShowCustomMantra = { mantra ->
+                if (!mantra.isActive) {
+                    onToggleUserMantra(mantra)
+                }
+                val ensuredActive = if (activeMantras.any { it.id == mantra.id }) {
+                    activeMantras
+                } else {
+                    listOf(mantra.copy(isActive = true)) + activeMantras
+                }
+                showQuoteInPool(
+                    mantra.text,
+                    com.drnitz.youcan.widget.QuoteSourceMode.CUSTOM_ONLY,
+                    ensuredActive
+                )
+            },
+            onToggleCustomMantra = onToggleUserMantra,
+            onDeleteCustomMantra = onDeleteUserMantra
         )
     }
 }
@@ -622,6 +743,9 @@ private fun HomeDateExpansionDeck(
     selectedDate: LocalDate,
     selectedDateFormatted: String,
     selectedTabIndex: Int,
+    showTasksModule: Boolean,
+    showCountdownsModule: Boolean,
+    showRemindersModule: Boolean,
     plans: List<TaskItem>,
     milestonesOnSelectedDate: List<CountdownItem>,
     remindersOnSelectedDate: List<StudyReminderItem>,
@@ -648,22 +772,23 @@ private fun HomeDateExpansionDeck(
         },
         label = "DateExpansionDeck"
     ) { (targetDate, currentTab) ->
-        val showMilestones = currentTab == 0 || currentTab == 2
-        val showReminders = currentTab == 0 || currentTab == 3
-        val showTasks = currentTab == 0 || currentTab == 1
+        val showMilestones = showCountdownsModule && (currentTab == 0 || currentTab == 2)
+        val showReminders = showRemindersModule && (currentTab == 0 || currentTab == 3)
+        val showTasks = showTasksModule && (currentTab == 0 || currentTab == 1)
 
         val currentTabCount = when (currentTab) {
-            1 -> plans.size
-            2 -> milestonesOnSelectedDate.size
-            3 -> remindersOnSelectedDate.size
-            else -> plans.size + milestonesOnSelectedDate.size + remindersOnSelectedDate.size
+            1 -> if (showTasksModule) plans.size else 0
+            2 -> if (showCountdownsModule) milestonesOnSelectedDate.size else 0
+            3 -> if (showRemindersModule) remindersOnSelectedDate.size else 0
+            else -> (if (showTasksModule) plans.size else 0) +
+                (if (showCountdownsModule) milestonesOnSelectedDate.size else 0) +
+                (if (showRemindersModule) remindersOnSelectedDate.size else 0)
         }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header Row for Selected Date + Add CTAs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -703,35 +828,39 @@ private fun HomeDateExpansionDeck(
                     )
                 }
 
-                // 3 Compact, soft-cornered, accessible action buttons (Task, Countdown, Reminder)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CompactHeaderActionIcon(
-                        icon = AppIcons.Plus,
-                        contentDescription = "Add Task",
-                        accentColor = Color(0xFF66BB6A),
-                        onClick = onShowAddTask
-                    )
+                    if (showTasksModule) {
+                        CompactHeaderActionIcon(
+                            icon = AppIcons.Plus,
+                            contentDescription = "Add Task",
+                            accentColor = Color(0xFF66BB6A),
+                            onClick = onShowAddTask
+                        )
+                    }
 
-                    CompactHeaderActionIcon(
-                        icon = AppIcons.CalendarDays,
-                        contentDescription = "Add Countdown",
-                        accentColor = Color(0xFF42A5F5),
-                        onClick = onShowAddCountdown
-                    )
+                    if (showCountdownsModule) {
+                        CompactHeaderActionIcon(
+                            icon = AppIcons.CalendarDays,
+                            contentDescription = "Add Countdown",
+                            accentColor = Color(0xFF42A5F5),
+                            onClick = onShowAddCountdown
+                        )
+                    }
 
-                    CompactHeaderActionIcon(
-                        icon = AppIcons.Bell,
-                        contentDescription = "Add Reminder",
-                        accentColor = Color(0xFFFFA726),
-                        onClick = onShowAddReminder
-                    )
+                    if (showRemindersModule) {
+                        CompactHeaderActionIcon(
+                            icon = AppIcons.Bell,
+                            contentDescription = "Add Reminder",
+                            accentColor = Color(0xFFFFA726),
+                            onClick = onShowAddReminder
+                        )
+                    }
                 }
             }
 
-            // A. Milestones on Selected Date (2-up grid on Medium width when multiple exist)
             if (showMilestones && milestonesOnSelectedDate.isNotEmpty()) {
                 if (useTwoColumnMilestones && milestonesOnSelectedDate.size > 1) {
                     Column(
@@ -784,7 +913,6 @@ private fun HomeDateExpansionDeck(
                 }
             }
 
-            // B. Study Reminders on Selected Date
             if (showReminders && remindersOnSelectedDate.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -812,7 +940,6 @@ private fun HomeDateExpansionDeck(
                 }
             }
 
-            // C. Tasks on Selected Date
             if (showTasks && plans.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -866,7 +993,6 @@ private fun HomeDateExpansionDeck(
                 }
             }
 
-            // D. Unified Empty State
             if (currentTabCount == 0) {
                 YoucanCard(
                     modifier = Modifier.fillMaxWidth(),

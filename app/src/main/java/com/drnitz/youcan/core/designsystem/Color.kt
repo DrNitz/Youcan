@@ -57,9 +57,7 @@ val PhaseFocusColor = Color(0xFF7EB09B)
 val PhaseShortBreakColor = Color(0xFF689FB8)
 val PhaseLongBreakColor = Color(0xFF9B87BA)
 
-// -------------------------------------------------------------
-// Ember Ink: warm graphite surfaces with a single amber accent
-// -------------------------------------------------------------
+// Ember Ink palette: warm graphite surfaces with a single amber accent
 val EmberDarkBg = Color(0xFF121110)
 val EmberDarkSurface = Color(0xFF171613)
 val EmberDarkSurfaceContainerLowest = Color(0xFF0C0B0A)
@@ -100,9 +98,7 @@ val EmberLightTextTertiary = Color(0xFF7D7768)
 val EmberLightOutline = Color(0xFFB9B0A0)
 val EmberLightOutlineVariant = Color(0xFFD8CFBE)
 
-// -------------------------------------------------------------
-// Extended Pomodoro Theme Palettes (Anti-AI Slop, Organic & Tactile)
-// -------------------------------------------------------------
+// Extended palettes
 
 // Tuscan Terracotta
 val TerracottaDarkBg = Color(0xFF14100E)
@@ -189,11 +185,9 @@ val MonoLightPrimaryContainer = Color(0xFFE2E2E2)
 val MonoLightSecondary = Color(0xFF404040)
 val MonoLightTertiary = Color(0xFF666666)
 
-// -------------------------------------------------------------
-// 10 Free Open-Source Commercially Available Themes (MIT License)
-// -------------------------------------------------------------
+// Open-source MIT-licensed palettes
 
-// 1. Dracula (Zeno Rocha, MIT License)
+// Dracula (Zeno Rocha, MIT License)
 val DraculaDarkBg = Color(0xFF282A36)
 val DraculaDarkSurface = Color(0xFF21222C)
 val DraculaDarkSurfaceElevated = Color(0xFF343746)
@@ -213,7 +207,7 @@ val DraculaLightPrimaryContainer = Color(0xFFE8EAFF)
 val DraculaLightSecondary = Color(0xFF0184BC)
 val DraculaLightTertiary = Color(0xFFA626A4)
 
-// 2. Catppuccin Mocha / Latte (Catppuccin Org, MIT License)
+// Catppuccin Mocha / Latte (Catppuccin Org, MIT License)
 val CatppuccinDarkBg = Color(0xFF1E1E2E) // Base
 val CatppuccinDarkSurface = Color(0xFF181825) // Mantle
 val CatppuccinDarkSurfaceElevated = Color(0xFF313244) // Surface0
@@ -233,7 +227,7 @@ val CatppuccinLightPrimaryContainer = Color(0xFFEEDCFC)
 val CatppuccinLightSecondary = Color(0xFF1E66F5) // Blue
 val CatppuccinLightTertiary = Color(0xFFFE640B) // Peach
 
-// 3. Tokyo Night (Folke Lemaitre, MIT License)
+// Tokyo Night (Folke Lemaitre, MIT License)
 val TokyoDarkBg = Color(0xFF1A1B26)
 val TokyoDarkSurface = Color(0xFF16161E)
 val TokyoDarkSurfaceElevated = Color(0xFF24283B)
@@ -253,7 +247,7 @@ val TokyoLightPrimaryContainer = Color(0xFFD5E4F9)
 val TokyoLightSecondary = Color(0xFF007197)
 val TokyoLightTertiary = Color(0xFF9854F1)
 
-// 4. Gruvbox Retro (Pavel Pertsev, MIT License)
+// Gruvbox Retro (Pavel Pertsev, MIT License)
 val GruvboxDarkBg = Color(0xFF282828)
 val GruvboxDarkSurface = Color(0xFF1D2021)
 val GruvboxDarkSurfaceElevated = Color(0xFF3C3836)
@@ -273,7 +267,7 @@ val GruvboxLightPrimaryContainer = Color(0xFFFAD9C6)
 val GruvboxLightSecondary = Color(0xFF79740E)
 val GruvboxLightTertiary = Color(0xFFB57614)
 
-// 5. Solarized Precision (Ethan Schoonover, MIT License)
+// Solarized Precision (Ethan Schoonover, MIT License)
 val SolarizedDarkBg = Color(0xFF002B36) // Base03
 val SolarizedDarkSurface = Color(0xFF073642) // Base02
 val SolarizedDarkSurfaceElevated = Color(0xFF0E4452)
@@ -293,7 +287,7 @@ val SolarizedLightPrimaryContainer = Color(0xFFCEEFE9)
 val SolarizedLightSecondary = Color(0xFF1E6EA7)
 val SolarizedLightTertiary = Color(0xFF8F6C00)
 
-// 6. Rosé Pine (Rosé Pine, MIT License)
+// Rosé Pine (Rosé Pine, MIT License)
 val RosePineDarkBg = Color(0xFF191724) // Base
 val RosePineDarkSurface = Color(0xFF1F1D2E) // Surface
 val RosePineDarkSurfaceElevated = Color(0xFF26233A) // Overlay
@@ -313,7 +307,7 @@ val RosePineLightPrimaryContainer = Color(0xFFFADEE6)
 val RosePineLightSecondary = Color(0xFF286983)
 val RosePineLightTertiary = Color(0xFF907AA9)
 
-// 7. Everforest Grove (Sainnhe Park, MIT License)
+// Everforest Grove (Sainnhe Park, MIT License)
 val EverforestDarkBg = Color(0xFF2D353B)
 val EverforestDarkSurface = Color(0xFF272E33)
 val EverforestDarkSurfaceElevated = Color(0xFF343F44)
@@ -333,7 +327,7 @@ val EverforestLightPrimaryContainer = Color(0xFFD5E8CB)
 val EverforestLightSecondary = Color(0xFF38664D)
 val EverforestLightTertiary = Color(0xFF8F6E31)
 
-// 8. Kanagawa Wave (Tommaso Rebelot, MIT License)
+// Kanagawa Wave (Tommaso Rebelot, MIT License)
 val KanagawaDarkBg = Color(0xFF1F1F28) // Fuji Deep
 val KanagawaDarkSurface = Color(0xFF16161D) // Sumi Ink
 val KanagawaDarkSurfaceElevated = Color(0xFF2A2A37)
@@ -353,7 +347,7 @@ val KanagawaLightPrimaryContainer = Color(0xFFD2DFE5)
 val KanagawaLightSecondary = Color(0xFF547A3E)
 val KanagawaLightTertiary = Color(0xFFA04040)
 
-// 9. Synthwave '84 (Robb Owen, MIT License)
+// Synthwave '84 (Robb Owen, MIT License)
 val SynthwaveDarkBg = Color(0xFF241B2F)
 val SynthwaveDarkSurface = Color(0xFF1C1425)
 val SynthwaveDarkSurfaceElevated = Color(0xFF2F223D)
@@ -373,7 +367,7 @@ val SynthwaveLightPrimaryContainer = Color(0xFFFFD6E8)
 val SynthwaveLightSecondary = Color(0xFF008B9B)
 val SynthwaveLightTertiary = Color(0xFFB54800)
 
-// 10. Monokai Pro (Monokai, MIT License / Open Standard)
+// Monokai Pro (Monokai, MIT License / Open Standard)
 val MonokaiDarkBg = Color(0xFF222222)
 val MonokaiDarkSurface = Color(0xFF191919)
 val MonokaiDarkSurfaceElevated = Color(0xFF2D2A2E)
@@ -393,11 +387,9 @@ val MonokaiLightPrimaryContainer = Color(0xFFD7EDBE)
 val MonokaiLightSecondary = Color(0xFF117888)
 val MonokaiLightTertiary = Color(0xFF8A6D00)
 
-// -------------------------------------------------------------
-// Anime & Expressive Themes (Anti-AI Slop, Authentic Mood Palettes)
-// -------------------------------------------------------------
+// Anime & expressive palettes
 
-// 11. Ghibli Valley (Studio Ghibli Meadow & Forest)
+// Ghibli Valley (Studio Ghibli Meadow & Forest)
 val GhibliDarkBg = Color(0xFF131915)
 val GhibliDarkSurface = Color(0xFF1A221D)
 val GhibliDarkSurfaceElevated = Color(0xFF243029)
@@ -417,7 +409,7 @@ val GhibliLightPrimaryContainer = Color(0xFFD3E7DC)
 val GhibliLightSecondary = Color(0xFF9E6E1A)
 val GhibliLightTertiary = Color(0xFF3B7286)
 
-// 12. Shinkai Twilight (Makoto Shinkai Sky Gradient & Comet)
+// Shinkai Twilight (Makoto Shinkai Sky Gradient & Comet)
 val ShinkaiDarkBg = Color(0xFF0D111E)
 val ShinkaiDarkSurface = Color(0xFF13192B)
 val ShinkaiDarkSurfaceElevated = Color(0xFF1D253D)
@@ -437,7 +429,7 @@ val ShinkaiLightPrimaryContainer = Color(0xFFD7E2FA)
 val ShinkaiLightSecondary = Color(0xFFBA284A)
 val ShinkaiLightTertiary = Color(0xFF007A6D)
 
-// 13. Cyberpunk Neon (Neo Tokyo Night, Vermilion & Cyan)
+// Cyberpunk Neon (Neo Tokyo Night, Vermilion & Cyan)
 val NeonCyberDarkBg = Color(0xFF0A0D12)
 val NeonCyberDarkSurface = Color(0xFF0F141C)
 val NeonCyberDarkSurfaceElevated = Color(0xFF18202D)
@@ -457,7 +449,7 @@ val NeonCyberLightPrimaryContainer = Color(0xFFCEF4F7)
 val NeonCyberLightSecondary = Color(0xFFBA1136)
 val NeonCyberLightTertiary = Color(0xFF8F7B00)
 
-// 14. Evangelion NERV Tactical (Emergency Amber, Warning Scarlet, Slate)
+// Evangelion NERV Tactical (Emergency Amber, Warning Scarlet, Slate)
 val NervDarkBg = Color(0xFF121314)
 val NervDarkSurface = Color(0xFF191B1D)
 val NervDarkSurfaceElevated = Color(0xFF24282B)

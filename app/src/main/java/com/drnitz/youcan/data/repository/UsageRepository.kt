@@ -261,7 +261,6 @@ class UsageRepository(
         val hourlyDistracting = IntArray(24)
         val hourlyProductive = IntArray(24)
 
-        // 1. Calculate hourly focus from stored sessions
         for (session in sessions) {
             for (h in 0..23) {
                 val hStart = startMillis + (h * 3600_000L)
@@ -273,7 +272,6 @@ class UsageRepository(
             }
         }
 
-        // 2. Calculate hourly distracting & productive app usage from UsageEvents if available
         if (usageStatsManager != null && PermissionHelper.hasUsageStatsPermission(context) && trackedApps.isNotEmpty()) {
             val usageEvents = usageStatsManager.queryEvents(startMillis, endMillis)
             val event = UsageEvents.Event()

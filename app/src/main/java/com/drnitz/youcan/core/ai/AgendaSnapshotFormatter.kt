@@ -16,7 +16,6 @@ object AgendaSnapshotFormatter {
     fun toSpokenSummary(snapshot: DailyAgendaSnapshot, currentTime: LocalTime = LocalTime.now()): String {
         val parts = mutableListOf<String>()
 
-        // 1. Time-aware greeting
         val greeting = when {
             currentTime.hour < 12 -> "Good morning!"
             currentTime.hour < 17 -> "Good afternoon!"
@@ -24,7 +23,6 @@ object AgendaSnapshotFormatter {
         }
         parts.add(greeting)
 
-        // 2. Tasks breakdown
         val pending = snapshot.pendingTasks
         val completed = snapshot.completedTasks
         when {
@@ -47,7 +45,6 @@ object AgendaSnapshotFormatter {
             }
         }
 
-        // 3. Reminders
         if (snapshot.activeReminders.isNotEmpty()) {
             val first = snapshot.activeReminders.first()
             val timeStr = LocalTime.of(first.hour, first.minute).format(timeFormatter)
@@ -58,7 +55,6 @@ object AgendaSnapshotFormatter {
             }
         }
 
-        // 4. Milestone / Countdown
         snapshot.nearestCountdown?.let { countdown ->
             val days = snapshot.nearestCountdownDays ?: 0L
             val milestoneText = when (days) {
@@ -69,7 +65,6 @@ object AgendaSnapshotFormatter {
             parts.add(milestoneText)
         }
 
-        // 5. Focus & Streak
         if (snapshot.todayFocusMinutes > 0) {
             val streakNote = if (snapshot.currentStreak > 0) " on a ${snapshot.currentStreak}-day streak" else ""
             parts.add("You have logged ${snapshot.todayFocusMinutes} minutes of focus today$streakNote.")

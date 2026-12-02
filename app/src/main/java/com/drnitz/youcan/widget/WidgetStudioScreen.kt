@@ -3,25 +3,15 @@ package com.drnitz.youcan.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,10 +22,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,7 +60,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -84,45 +74,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.drnitz.youcan.R
 import com.drnitz.youcan.YoucanApplication
+import com.drnitz.youcan.core.designsystem.CompactCardShape
+import com.drnitz.youcan.core.designsystem.StandardCardShape
 import com.drnitz.youcan.core.util.PermissionHelper
 import com.drnitz.youcan.core.util.WidgetPinningHelper
-import com.drnitz.youcan.data.local.entity.DailyPlanEntity
-import com.drnitz.youcan.data.local.entity.ExamCountdownEntity
-import com.drnitz.youcan.data.local.entity.StudyReminderEntity
 import com.drnitz.youcan.data.preferences.UserPreferences
 import com.drnitz.youcan.data.repository.PlanRepository
 import com.drnitz.youcan.data.repository.ReminderRepository
 import com.drnitz.youcan.data.repository.SessionRepository
 import com.drnitz.youcan.data.repository.StreakRepository
 import com.drnitz.youcan.data.repository.UsageRepository
-import com.drnitz.youcan.domain.model.Quote
-import com.drnitz.youcan.domain.model.QuoteCategory
-import com.drnitz.youcan.domain.model.QuoteProvider
+import com.drnitz.youcan.domain.model.AppUsageInfo
 import com.drnitz.youcan.domain.model.StreakData
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -138,25 +117,80 @@ data class WidgetPreset(
     val comp1: WidgetComponent,
     val comp2: WidgetComponent,
     val recommendedTheme: WidgetBackgroundTheme,
-    val recommendedAlpha: Float = 0.95f
+    val recommendedAlpha: Float = 0.96f
 )
 
 val WIDGET_PRESETS = listOf(
     WidgetPreset(
         id = "focus_dashboard",
-        name = "Daily Dashboard",
-        description = "Tasks & Streak (Split)",
+        name = "Matte Bento Split",
+        description = "Tasks & Goal Arc (Dark Bento)",
         icon = Icons.Rounded.Dashboard,
         mode = WidgetLayoutMode.COMBO_HORIZONTAL,
         comp1 = WidgetComponent.TASKS,
         comp2 = WidgetComponent.STREAK,
-        recommendedTheme = WidgetBackgroundTheme.FOREST,
-        recommendedAlpha = 0.92f
+        recommendedTheme = WidgetBackgroundTheme.MATTE_BENTO,
+        recommendedAlpha = 0.98f
+    ),
+    WidgetPreset(
+        id = "weekly_bars_analytics",
+        name = "Weekly Bars",
+        description = "7-Day Mon-Sun Pill Chart",
+        icon = Icons.Rounded.BarChart,
+        mode = WidgetLayoutMode.SINGLE,
+        comp1 = WidgetComponent.ANALYTICS,
+        comp2 = WidgetComponent.STREAK,
+        recommendedTheme = WidgetBackgroundTheme.MATTE_BENTO,
+        recommendedAlpha = 0.98f
+    ),
+    WidgetPreset(
+        id = "paper_light_tasks",
+        name = "Soft Paper Light",
+        description = "Light Bento Tasks Checklist",
+        icon = Icons.Rounded.CheckCircle,
+        mode = WidgetLayoutMode.SINGLE,
+        comp1 = WidgetComponent.TASKS,
+        comp2 = WidgetComponent.COUNTDOWN,
+        recommendedTheme = WidgetBackgroundTheme.WARM_LIGHT_BENTO,
+        recommendedAlpha = 0.98f
+    ),
+    WidgetPreset(
+        id = "digital_balance",
+        name = "App Cluster Usage",
+        description = "Screen Time & Top Apps",
+        icon = Icons.Rounded.PhoneAndroid,
+        mode = WidgetLayoutMode.COMBO_HORIZONTAL,
+        comp1 = WidgetComponent.USAGE,
+        comp2 = WidgetComponent.STREAK,
+        recommendedTheme = WidgetBackgroundTheme.CHARCOAL,
+        recommendedAlpha = 0.96f
+    ),
+    WidgetPreset(
+        id = "milestones_streaks",
+        name = "Retro Countdown",
+        description = "Calendar Countdown & Streak",
+        icon = Icons.Rounded.Event,
+        mode = WidgetLayoutMode.COMBO_HORIZONTAL,
+        comp1 = WidgetComponent.COUNTDOWN,
+        comp2 = WidgetComponent.STREAK,
+        recommendedTheme = WidgetBackgroundTheme.NAVY,
+        recommendedAlpha = 0.95f
+    ),
+    WidgetPreset(
+        id = "mindful_milestone",
+        name = "Wisdom & Countdown",
+        description = "Quotes & Exam Milestone",
+        icon = Icons.Rounded.Lightbulb,
+        mode = WidgetLayoutMode.COMBO_VERTICAL,
+        comp1 = WidgetComponent.QUOTE,
+        comp2 = WidgetComponent.COUNTDOWN,
+        recommendedTheme = WidgetBackgroundTheme.WARM_EARTH,
+        recommendedAlpha = 0.95f
     ),
     WidgetPreset(
         id = "frosted_focus",
         name = "Frosted Agenda",
-        description = "Translucent Tasks & Countdowns",
+        description = "Translucent Tasks & Deadlines",
         icon = Icons.Rounded.Tune,
         mode = WidgetLayoutMode.COMBO_HORIZONTAL,
         comp1 = WidgetComponent.TASKS,
@@ -165,42 +199,9 @@ val WIDGET_PRESETS = listOf(
         recommendedAlpha = 0.70f
     ),
     WidgetPreset(
-        id = "mindful_milestone",
-        name = "Mindful Milestone",
-        description = "Quotes & Exam Countdown",
-        icon = Icons.Rounded.Lightbulb,
-        mode = WidgetLayoutMode.COMBO_VERTICAL,
-        comp1 = WidgetComponent.QUOTE,
-        comp2 = WidgetComponent.COUNTDOWN,
-        recommendedTheme = WidgetBackgroundTheme.WARM_EARTH,
-        recommendedAlpha = 0.90f
-    ),
-    WidgetPreset(
-        id = "consistency_stats",
-        name = "Consistency & Stats",
-        description = "Streaks & Study Hours",
-        icon = Icons.Rounded.LocalFireDepartment,
-        mode = WidgetLayoutMode.COMBO_HORIZONTAL,
-        comp1 = WidgetComponent.STREAK,
-        comp2 = WidgetComponent.ANALYTICS,
-        recommendedTheme = WidgetBackgroundTheme.CHARCOAL,
-        recommendedAlpha = 0.95f
-    ),
-    WidgetPreset(
-        id = "digital_balance",
-        name = "Digital Balance",
-        description = "Usage & Streaks",
-        icon = Icons.Rounded.PhoneAndroid,
-        mode = WidgetLayoutMode.COMBO_HORIZONTAL,
-        comp1 = WidgetComponent.USAGE,
-        comp2 = WidgetComponent.STREAK,
-        recommendedTheme = WidgetBackgroundTheme.NAVY,
-        recommendedAlpha = 0.90f
-    ),
-    WidgetPreset(
         id = "pure_streak",
-        name = "Pure Streak",
-        description = "Minimalist Flame",
+        name = "AMOLED Arc",
+        description = "Pitch Black Goal Dial",
         icon = Icons.Rounded.LocalFireDepartment,
         mode = WidgetLayoutMode.SINGLE,
         comp1 = WidgetComponent.STREAK,
@@ -209,37 +210,15 @@ val WIDGET_PRESETS = listOf(
         recommendedAlpha = 1.0f
     ),
     WidgetPreset(
-        id = "daily_tasks",
-        name = "Study Checklist",
-        description = "Tasks & Checklists",
-        icon = Icons.Rounded.CheckCircle,
-        mode = WidgetLayoutMode.SINGLE,
-        comp1 = WidgetComponent.TASKS,
-        comp2 = WidgetComponent.COUNTDOWN,
-        recommendedTheme = WidgetBackgroundTheme.FOREST,
-        recommendedAlpha = 0.92f
-    ),
-    WidgetPreset(
         id = "study_reminders",
         name = "Study Reminders",
-        description = "Scheduled Study Alarms",
+        description = "Quick ON/OFF Alarms",
         icon = Icons.Rounded.NotificationsActive,
         mode = WidgetLayoutMode.SINGLE,
         comp1 = WidgetComponent.REMINDERS,
         comp2 = WidgetComponent.TASKS,
         recommendedTheme = WidgetBackgroundTheme.FOREST,
         recommendedAlpha = 0.95f
-    ),
-    WidgetPreset(
-        id = "milestones_streaks",
-        name = "Milestones & Streaks",
-        description = "Countdowns & Consistency",
-        icon = Icons.Rounded.Event,
-        mode = WidgetLayoutMode.COMBO_HORIZONTAL,
-        comp1 = WidgetComponent.COUNTDOWN,
-        comp2 = WidgetComponent.STREAK,
-        recommendedTheme = WidgetBackgroundTheme.NAVY,
-        recommendedAlpha = 0.92f
     )
 )
 
@@ -252,21 +231,6 @@ fun componentIcon(comp: WidgetComponent): ImageVector = when (comp) {
     WidgetComponent.USAGE -> Icons.Rounded.PhoneAndroid
     WidgetComponent.ANALYTICS -> Icons.Rounded.BarChart
 }
-
-private data class LivePreviewState(
-    val tasks: List<DailyPlanEntity> = emptyList(),
-    val reminders: List<StudyReminderEntity> = emptyList(),
-    val countdowns: List<ExamCountdownEntity> = emptyList(),
-    val streakData: StreakData = StreakData(),
-    val weekTotalMinutes: Int = 0,
-    val weekCompletedCount: Int = 0,
-    val hasUsagePermission: Boolean = true,
-    val usageTotalMins: Long = 0L,
-    val topDistractingApp: String = "",
-    val quoteCategory: QuoteCategory = QuoteCategory.GENERAL,
-    val quotePool: List<Quote> = QuoteProvider.getQuotesForCategory(QuoteCategory.GENERAL),
-    val quoteIndex: Int = 0
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -283,13 +247,10 @@ fun WidgetStudioScreen(
     val sp = remember { context.getSharedPreferences("youcan_widget_prefs", Context.MODE_PRIVATE) }
     val validWidgetId = appWidgetId > 0
 
-    // Identify whether a fixed preset receiver is being configured via launcher
     val receiverClassName = remember(appWidgetId) {
         if (validWidgetId) {
             runCatching { AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)?.provider?.className }.getOrNull()
-        } else {
-            null
-        }
+        } else null
     }
     val widgetBinding = remember(receiverClassName) {
         WidgetHelpers.glanceWidgetForReceiverClass(receiverClassName)
@@ -343,11 +304,11 @@ fun WidgetStudioScreen(
         val key = if (validWidgetId) "widget_${appWidgetId}_theme" else "widget_theme"
         val saved = sp.getString(key, null) ?: sp.getString("widget_theme", null)
         if (saved != null) {
-            runCatching { WidgetBackgroundTheme.valueOf(saved) }.getOrDefault(WidgetBackgroundTheme.FOREST)
+            runCatching { WidgetBackgroundTheme.valueOf(saved) }.getOrDefault(WidgetBackgroundTheme.MATTE_BENTO)
         } else if (sp.getBoolean("widget_amoled", false)) {
             WidgetBackgroundTheme.AMOLED
         } else {
-            WidgetBackgroundTheme.FOREST
+            WidgetBackgroundTheme.MATTE_BENTO
         }
     }
 
@@ -356,14 +317,45 @@ fun WidgetStudioScreen(
         sp.getFloat(key, sp.getFloat("widget_transparency", initialTheme.defaultAlpha)).coerceIn(0.25f, 1.0f)
     }
 
-    var layoutMode by remember { mutableStateOf(initialLayoutMode) }
-    var comp1 by remember { mutableStateOf(initialComp1) }
-    var comp2 by remember { mutableStateOf(initialComp2) }
-    var selectedTheme by remember { mutableStateOf(initialTheme) }
-    var transparency by remember { mutableFloatStateOf(initialAlpha) }
-    var useSampleData by remember { mutableStateOf(false) }
+    val initialCountdownStyle = remember {
+        val key = if (validWidgetId) "widget_${appWidgetId}_countdown_style" else "widget_countdown_style"
+        val saved = sp.getString(key, null) ?: sp.getString("widget_countdown_style", null)
+        runCatching { CountdownWidgetStyle.valueOf(saved ?: CountdownWidgetStyle.RETRO_CALENDAR.name) }
+            .getOrDefault(CountdownWidgetStyle.RETRO_CALENDAR)
+    }
 
-    // Live Room + AppPreferences Sync for Preview
+    val initialScheduleStyle = remember {
+        val key = if (validWidgetId) "widget_${appWidgetId}_schedule_style" else "widget_schedule_style"
+        val saved = sp.getString(key, null) ?: sp.getString("widget_schedule_style", null)
+        runCatching { ScheduleWidgetStyle.valueOf(saved ?: ScheduleWidgetStyle.TIMELINE_AXIS.name) }
+            .getOrDefault(ScheduleWidgetStyle.TIMELINE_AXIS)
+    }
+
+    val initialQuoteStyle = remember {
+        val key = if (validWidgetId) "widget_${appWidgetId}_quote_style" else "widget_quote_style"
+        val saved = sp.getString(key, null) ?: sp.getString("widget_quote_style", null)
+        runCatching { QuoteWidgetStyle.valueOf(saved ?: QuoteWidgetStyle.EDITORIAL_CARD.name) }
+            .getOrDefault(QuoteWidgetStyle.EDITORIAL_CARD)
+    }
+
+    var layoutModeName by rememberSaveable { mutableStateOf(initialLayoutMode.name) }
+    var comp1Name by rememberSaveable { mutableStateOf(initialComp1.name) }
+    var comp2Name by rememberSaveable { mutableStateOf(initialComp2.name) }
+    var selectedThemeName by rememberSaveable { mutableStateOf(initialTheme.name) }
+    var countdownStyleName by rememberSaveable { mutableStateOf(initialCountdownStyle.name) }
+    var scheduleStyleName by rememberSaveable { mutableStateOf(initialScheduleStyle.name) }
+    var quoteStyleName by rememberSaveable { mutableStateOf(initialQuoteStyle.name) }
+    var transparency by rememberSaveable { mutableFloatStateOf(initialAlpha) }
+    var useSampleData by rememberSaveable { mutableStateOf(false) }
+
+    val layoutMode = WidgetLayoutMode.entries.firstOrNull { it.name == layoutModeName } ?: initialLayoutMode
+    val comp1 = WidgetComponent.entries.firstOrNull { it.name == comp1Name } ?: initialComp1
+    val comp2 = WidgetComponent.entries.firstOrNull { it.name == comp2Name } ?: initialComp2
+    val selectedTheme = WidgetBackgroundTheme.entries.firstOrNull { it.name == selectedThemeName } ?: initialTheme
+    val countdownStyle = CountdownWidgetStyle.entries.firstOrNull { it.name == countdownStyleName } ?: initialCountdownStyle
+    val scheduleStyle = ScheduleWidgetStyle.entries.firstOrNull { it.name == scheduleStyleName } ?: initialScheduleStyle
+    val quoteStyle = QuoteWidgetStyle.entries.firstOrNull { it.name == quoteStyleName } ?: initialQuoteStyle
+
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
     val weekStartMillis = remember(today) {
@@ -407,11 +399,21 @@ fun WidgetStudioScreen(
         db?.userMantraDao()?.getAllMantras() ?: flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
+    val allFavorites by remember(db) {
+        db?.favoriteQuoteDao()?.getAllFavorites() ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
     val activeMantras = remember(allMantras) { allMantras.filter { it.isActive } }
-    val liveQuotePool = remember(userPrefs.quoteCategory, activeMantras) {
-        WidgetHelpers.buildQuotePool(userPrefs.quoteCategory, activeMantras)
-    }
     val quoteSyncRev by WidgetHelpers.syncedQuoteRevision.collectAsStateWithLifecycle()
+    val quoteSourceMode = remember(quoteSyncRev) { WidgetHelpers.getQuoteSourceMode(context) }
+    val liveQuotePool = remember(userPrefs.quoteCategory, activeMantras, allFavorites, quoteSourceMode) {
+        WidgetHelpers.buildQuotePool(
+            category = userPrefs.quoteCategory,
+            activeMantras = activeMantras,
+            favoriteQuotes = allFavorites,
+            sourceMode = quoteSourceMode
+        )
+    }
     val liveQuoteIndex = remember(userPrefs.quoteCategory, liveQuotePool.size, quoteSyncRev) {
         WidgetHelpers.getSyncedQuoteIndex(
             context = context,
@@ -424,6 +426,7 @@ fun WidgetStudioScreen(
     var hasUsagePermission by remember { mutableStateOf(PermissionHelper.hasUsageStatsPermission(context)) }
     var liveUsageMins by remember { mutableStateOf(0L) }
     var liveTopDistractingApp by remember { mutableStateOf("") }
+    var liveTopApps by remember { mutableStateOf<List<AppUsageInfo>>(emptyList()) }
 
     LaunchedEffect(db, today, comp1, comp2, useSampleData) {
         if (!useSampleData && db != null && (comp1 == WidgetComponent.USAGE || comp2 == WidgetComponent.USAGE)) {
@@ -435,6 +438,7 @@ fun WidgetStudioScreen(
                         .getUsageForDay(today)
                     liveUsageMins = list.sumOf { it.totalTimeMillis } / 60_000L
                     liveTopDistractingApp = list.firstOrNull { it.isDistracting }?.appName ?: ""
+                    liveTopApps = list.sortedByDescending { it.totalTimeMillis }.take(4)
                 }
             }
         }
@@ -449,6 +453,7 @@ fun WidgetStudioScreen(
         hasUsagePermission,
         liveUsageMins,
         liveTopDistractingApp,
+        liveTopApps,
         userPrefs.quoteCategory,
         liveQuotePool,
         liveQuoteIndex
@@ -460,9 +465,11 @@ fun WidgetStudioScreen(
             streakData = liveStreakData,
             weekTotalMinutes = weekSessions.sumOf { it.durationSeconds } / 60,
             weekCompletedCount = weekSessions.count { it.isCompleted },
+            weeklyDayMinutes = WidgetHelpers.computeWeeklyDayMinutes(weekSessions, today, zone),
             hasUsagePermission = hasUsagePermission,
             usageTotalMins = liveUsageMins,
             topDistractingApp = liveTopDistractingApp,
+            topApps = liveTopApps,
             quoteCategory = userPrefs.quoteCategory,
             quotePool = liveQuotePool,
             quoteIndex = liveQuoteIndex
@@ -474,6 +481,9 @@ fun WidgetStudioScreen(
         if (validWidgetId) {
             editor.putString("widget_${appWidgetId}_theme", selectedTheme.name)
             editor.putFloat("widget_${appWidgetId}_transparency", transparency)
+            editor.putString("widget_${appWidgetId}_countdown_style", countdownStyle.name)
+            editor.putString("widget_${appWidgetId}_schedule_style", scheduleStyle.name)
+            editor.putString("widget_${appWidgetId}_quote_style", quoteStyle.name)
             if (!widgetBinding.isPreset) {
                 editor.putString("widget_${appWidgetId}_layout_mode", layoutMode.name)
                 editor.putString("widget_${appWidgetId}_comp1", comp1.name)
@@ -488,17 +498,23 @@ fun WidgetStudioScreen(
             editor.putString("widget_type", comp1.name)
         }
         editor.putString("widget_theme", selectedTheme.name)
+        editor.putString("widget_countdown_style", countdownStyle.name)
+        editor.putString("widget_schedule_style", scheduleStyle.name)
+        editor.putString("widget_quote_style", quoteStyle.name)
         editor.putFloat("widget_transparency", transparency)
         editor.putBoolean("widget_amoled", selectedTheme == WidgetBackgroundTheme.AMOLED)
         editor.apply()
 
         coroutineScope.launch {
             if (validWidgetId) {
-                try {
+                runCatching {
                     val glanceManager = GlanceAppWidgetManager(context)
                     val glanceId = glanceManager.getGlanceIdBy(appWidgetId)
                     val glanceEdit = sp.edit()
                         .putString("widget_${glanceId}_theme", selectedTheme.name)
+                        .putString("widget_${glanceId}_countdown_style", countdownStyle.name)
+                        .putString("widget_${glanceId}_schedule_style", scheduleStyle.name)
+                        .putString("widget_${glanceId}_quote_style", quoteStyle.name)
                         .putFloat("widget_${glanceId}_transparency", transparency)
                     if (!widgetBinding.isPreset) {
                         glanceEdit
@@ -508,7 +524,6 @@ fun WidgetStudioScreen(
                     }
                     glanceEdit.apply()
                     widgetBinding.widget.update(context, glanceId)
-                } catch (_: Exception) {
                 }
             }
 
@@ -527,23 +542,20 @@ fun WidgetStudioScreen(
                     else -> YoucanWidgetReceiver::class.java
                 }
                 val widgetName = when {
-                    layoutMode == WidgetLayoutMode.SINGLE && comp1 == WidgetComponent.TASKS -> "Tasks Checklist"
-                    layoutMode == WidgetLayoutMode.SINGLE && comp1 == WidgetComponent.REMINDERS -> "Study Reminders"
-                    layoutMode == WidgetLayoutMode.SINGLE && comp1 == WidgetComponent.COUNTDOWN -> "Countdowns"
-                    layoutMode == WidgetLayoutMode.SINGLE && comp1 == WidgetComponent.STREAK -> "Focus Streak"
-                    layoutMode == WidgetLayoutMode.SINGLE && comp1 == WidgetComponent.ANALYTICS -> "Weekly Analytics"
-                    layoutMode == WidgetLayoutMode.SINGLE && comp1 == WidgetComponent.QUOTE -> "Daily Quote"
-                    layoutMode == WidgetLayoutMode.SINGLE && comp1 == WidgetComponent.USAGE -> "Digital Balance"
-                    layoutMode != WidgetLayoutMode.SINGLE -> "Daily Dashboard"
-                    else -> "Youcan Custom Widget"
+                    layoutMode == WidgetLayoutMode.SINGLE -> comp1.displayName
+                    else -> "Daily Dashboard"
                 }
                 WidgetPinningHelper.pinWidget(context, receiverClass, widgetName)
             } else {
-                Toast.makeText(context, "Widget synced with live data!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Widget style synced", Toast.LENGTH_SHORT).show()
             }
             onSavedAndPlaced?.invoke()
         }
     }
+
+    val mainListState = rememberLazyListState()
+    val presetListState = rememberLazyListState()
+    val themeListState = rememberLazyListState()
 
     Scaffold(
         topBar = {
@@ -554,13 +566,13 @@ fun WidgetStudioScreen(
                             text = if (isConfigActivity && widgetBinding.isPreset) {
                                 "Style ${widgetBinding.presetLabel}"
                             } else {
-                                "Live Widget Studio"
+                                "Widget Studio"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Real-time synced preview & home screen designer",
+                            text = "Matte Bento & customizable home widgets",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -595,7 +607,7 @@ fun WidgetStudioScreen(
                         Button(
                             onClick = { saveConfiguration(andPin = false) },
                             modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = CompactCardShape
                         ) {
                             Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
@@ -605,7 +617,7 @@ fun WidgetStudioScreen(
                         Button(
                             onClick = { saveConfiguration(andPin = true) },
                             modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = CompactCardShape
                         ) {
                             Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
@@ -614,8 +626,8 @@ fun WidgetStudioScreen(
 
                         OutlinedButton(
                             onClick = { saveConfiguration(andPin = false) },
-                            modifier = Modifier.fillMaxWidth().height(44.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = CompactCardShape
                         ) {
                             Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
@@ -627,14 +639,14 @@ fun WidgetStudioScreen(
         }
     ) { paddingValues ->
         LazyColumn(
+            state = mainListState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Live Interactive Demo Card Section
-            item {
+            item(key = "preview_section") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -647,7 +659,7 @@ fun WidgetStudioScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (useSampleData) "Showing sample demo data" else "Synced directly to your live app data",
+                            text = if (useSampleData) "Sample demo preview" else "Synced to your live app data",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -657,12 +669,14 @@ fun WidgetStudioScreen(
                         FilterChip(
                             selected = !useSampleData,
                             onClick = { useSampleData = false },
-                            label = { Text("Live", fontSize = 11.sp) }
+                            label = { Text("Live") },
+                            modifier = Modifier.heightIn(min = 44.dp)
                         )
                         FilterChip(
                             selected = useSampleData,
                             onClick = { useSampleData = true },
-                            label = { Text("Sample", fontSize = 11.sp) }
+                            label = { Text("Sample") },
+                            modifier = Modifier.heightIn(min = 44.dp)
                         )
                     }
                 }
@@ -673,6 +687,9 @@ fun WidgetStudioScreen(
                     comp1 = comp1,
                     comp2 = comp2,
                     theme = selectedTheme,
+                    countdownStyle = countdownStyle,
+                    scheduleStyle = scheduleStyle,
+                    quoteStyle = quoteStyle,
                     transparency = transparency,
                     useSampleData = useSampleData,
                     liveState = livePreviewState,
@@ -712,8 +729,7 @@ fun WidgetStudioScreen(
             }
 
             if (!widgetBinding.isPreset) {
-                // Quick Combos & Presets
-                item {
+                item(key = "presets_section") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -723,14 +739,17 @@ fun WidgetStudioScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Curated Presets & Combos",
+                            text = "Curated Bento Presets",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(
+                        state = presetListState,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         items(WIDGET_PRESETS, key = { it.id }) { preset ->
                             val isSelected = layoutMode == preset.mode &&
                                 comp1 == preset.comp1 &&
@@ -739,26 +758,26 @@ fun WidgetStudioScreen(
 
                             Card(
                                 modifier = Modifier
-                                    .width(155.dp)
+                                    .width(160.dp)
                                     .clickable {
-                                        layoutMode = preset.mode
-                                        comp1 = preset.comp1
-                                        comp2 = preset.comp2
-                                        selectedTheme = preset.recommendedTheme
+                                        layoutModeName = preset.mode.name
+                                        comp1Name = preset.comp1.name
+                                        comp2Name = preset.comp2.name
+                                        selectedThemeName = preset.recommendedTheme.name
                                         transparency = preset.recommendedAlpha
                                     },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = StandardCardShape,
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                                 ),
-                                border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                                border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Icon(
                                         imageVector = preset.icon,
                                         contentDescription = null,
                                         tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
@@ -772,7 +791,6 @@ fun WidgetStudioScreen(
                                         text = preset.description,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -782,8 +800,7 @@ fun WidgetStudioScreen(
                     }
                 }
 
-                // Layout Mode Selector
-                item {
+                item(key = "layout_section") {
                     Text(
                         text = "Layout Mode",
                         style = MaterialTheme.typography.titleSmall,
@@ -799,36 +816,78 @@ fun WidgetStudioScreen(
                             val isSelected = layoutMode == mode
                             FilterChip(
                                 selected = isSelected,
-                                onClick = { layoutMode = mode },
-                                label = { Text(mode.displayName, fontSize = 12.sp) },
+                                onClick = { layoutModeName = mode.name },
+                                label = { Text(mode.displayName, maxLines = 1) },
                                 leadingIcon = if (isSelected) {
                                     { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null,
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                ),
+                                modifier = Modifier.heightIn(min = 44.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Theme Selector with WCAG AA compliance
-            item {
+            if (comp1 == WidgetComponent.COUNTDOWN || (layoutMode != WidgetLayoutMode.SINGLE && comp2 == WidgetComponent.COUNTDOWN)) {
+                item(key = "countdown_style_section") {
+                    WidgetStyleChipSelector(
+                        title = "Countdown Theme",
+                        subtitle = countdownStyle.subtitle,
+                        items = CountdownWidgetStyle.entries,
+                        selectedItem = countdownStyle,
+                        label = { it.displayName },
+                        onSelect = { countdownStyleName = it.name }
+                    )
+                }
+            }
+
+            if (comp1 == WidgetComponent.TASKS || (layoutMode != WidgetLayoutMode.SINGLE && comp2 == WidgetComponent.TASKS)) {
+                item(key = "schedule_style_section") {
+                    WidgetStyleChipSelector(
+                        title = "Schedule Theme",
+                        subtitle = scheduleStyle.subtitle,
+                        items = ScheduleWidgetStyle.entries,
+                        selectedItem = scheduleStyle,
+                        label = { it.displayName },
+                        onSelect = { scheduleStyleName = it.name }
+                    )
+                }
+            }
+
+            if (comp1 == WidgetComponent.QUOTE || (layoutMode != WidgetLayoutMode.SINGLE && comp2 == WidgetComponent.QUOTE)) {
+                item(key = "quote_style_section") {
+                    WidgetStyleChipSelector(
+                        title = "Quote Theme",
+                        subtitle = quoteStyle.subtitle,
+                        items = QuoteWidgetStyle.entries,
+                        selectedItem = quoteStyle,
+                        label = { it.displayName },
+                        onSelect = { quoteStyleName = it.name }
+                    )
+                }
+            }
+
+            item(key = "theme_section") {
                 Text(
-                    text = "Background Theme",
+                    text = "Widget Theme",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Calibrated dark backgrounds with WCAG AA contrast ratio",
+                    text = "Switch between Matte Bento, Soft Paper Light, AMOLED, Frosted Glass, or accent slates",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyRow(
+                    state = themeListState,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     items(WidgetBackgroundTheme.entries, key = { it.name }) { theme ->
                         val isSelected = selectedTheme == theme
                         val chipColor by animateColorAsState(
@@ -838,40 +897,43 @@ fun WidgetStudioScreen(
                         )
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(CompactCardShape)
                                 .background(chipColor)
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                    shape = CompactCardShape
+                                )
                                 .clickable {
-                                    selectedTheme = theme
-                                    if (theme == WidgetBackgroundTheme.FROSTED_GLASS && transparency > 0.80f) {
-                                        transparency = theme.defaultAlpha
-                                    }
+                                    selectedThemeName = theme.name
+                                    transparency = theme.defaultAlpha
                                 }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(20.dp)
                                     .clip(CircleShape)
                                     .background(Color(theme.colorHex))
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                                    .border(2.dp, Color(theme.accentHex), CircleShape)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = theme.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
                 }
             }
 
-            // Customizable Transparency Slider
-            item {
+            item(key = "opacity_section") {
                 val opacityPercent = (transparency * 100).toInt()
                 val opacityLabel = when {
-                    opacityPercent >= 95 -> "Solid Contrast"
+                    opacityPercent >= 95 -> "Solid Matte"
                     opacityPercent >= 80 -> "Semi-Opaque"
                     opacityPercent >= 60 -> "Frosted Translucent"
                     else -> "Glass Minimal"
@@ -879,7 +941,7 @@ fun WidgetStudioScreen(
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = StandardCardShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -889,16 +951,8 @@ fun WidgetStudioScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text(
-                                    text = "Opacity & Transparency",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "$opacityLabel • $opacityPercent% Opacity",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Text("Transparency ($opacityPercent%)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(opacityLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             }
                             IconButton(onClick = { transparency = selectedTheme.defaultAlpha }) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = "Reset Opacity", modifier = Modifier.size(18.dp))
@@ -917,23 +971,14 @@ fun WidgetStudioScreen(
                                 activeTrackColor = MaterialTheme.colorScheme.primary
                             )
                         )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("25% Translucent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("100% Solid", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                     }
                 }
             }
 
             if (!widgetBinding.isPreset) {
-                // Primary Component Selector
-                item {
+                item(key = "comp1_section") {
                     Text(
-                        text = if (layoutMode == WidgetLayoutMode.SINGLE) "Widget Content" else "Primary Component (Left / Top)",
+                        text = if (layoutMode == WidgetLayoutMode.SINGLE) "Widget Content" else "Primary Component",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -941,7 +986,7 @@ fun WidgetStudioScreen(
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = StandardCardShape,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Column(modifier = Modifier.padding(8.dp)) {
@@ -949,14 +994,15 @@ fun WidgetStudioScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { comp1 = comp }
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { comp1Name = comp.name }
                                         .padding(vertical = 6.dp, horizontal = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     RadioButton(
                                         selected = comp1 == comp,
-                                        onClick = { comp1 = comp }
+                                        onClick = { comp1Name = comp.name }
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
@@ -977,8 +1023,7 @@ fun WidgetStudioScreen(
                     }
                 }
 
-                // Secondary Component Selector with smooth expand/collapse
-                item {
+                item(key = "comp2_section") {
                     AnimatedVisibility(
                         visible = layoutMode != WidgetLayoutMode.SINGLE,
                         enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
@@ -986,7 +1031,7 @@ fun WidgetStudioScreen(
                     ) {
                         Column(modifier = Modifier.animateContentSize(spring(dampingRatio = 0.85f))) {
                             Text(
-                                text = "Secondary Component (Right / Bottom)",
+                                text = "Secondary Component",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -994,7 +1039,7 @@ fun WidgetStudioScreen(
 
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = StandardCardShape,
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                             ) {
                                 Column(modifier = Modifier.padding(8.dp)) {
@@ -1002,14 +1047,15 @@ fun WidgetStudioScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable { comp2 = comp }
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { comp2Name = comp.name }
                                                 .padding(vertical = 6.dp, horizontal = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             RadioButton(
                                                 selected = comp2 == comp,
-                                                onClick = { comp2 = comp }
+                                                onClick = { comp2Name = comp.name }
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Icon(
@@ -1037,907 +1083,48 @@ fun WidgetStudioScreen(
 }
 
 @Composable
-private fun InteractiveWidgetPreviewCard(
-    layoutMode: WidgetLayoutMode,
-    comp1: WidgetComponent,
-    comp2: WidgetComponent,
-    theme: WidgetBackgroundTheme,
-    transparency: Float,
-    useSampleData: Boolean,
-    liveState: LivePreviewState,
-    onToggleLiveTask: (DailyPlanEntity) -> Unit,
-    onToggleLiveReminder: (StudyReminderEntity) -> Unit,
-    onQuickLogLiveFocus: (Int) -> Unit
+private fun <T : Enum<T>> WidgetStyleChipSelector(
+    title: String,
+    subtitle: String,
+    items: List<T>,
+    selectedItem: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit
 ) {
-    val animatedAlpha by animateFloatAsState(
-        targetValue = transparency.coerceIn(0.25f, 1.0f),
-        animationSpec = tween(220),
-        label = "PreviewOpacity"
-    )
-    val animatedBaseColor by animateColorAsState(
-        targetValue = Color(theme.colorHex),
-        animationSpec = tween(300),
-        label = "PreviewThemeColor"
-    )
-    val pulseTransition = rememberInfiniteTransition(label = "LiveSyncPulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "LiveDotAlpha"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(224.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF1B2E33),
-                        Color(0xFF0F1A1E),
-                        Color(0xFF131D24)
-                    )
-                )
-            )
-            .padding(14.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .alpha(if (useSampleData) 0.45f else pulseAlpha)
-                            .clip(CircleShape)
-                            .background(if (useSampleData) Color.White else Color(0xFF83C5A8))
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (useSampleData) "SAMPLE PREVIEW" else "LIVE SYNC PREVIEW",
-                        color = Color.White.copy(alpha = 0.60f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                }
-                Text(
-                    text = "${(animatedAlpha * 100).toInt()}% OPACITY",
-                    color = Color.White.copy(alpha = 0.48f),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(172.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = animatedBaseColor.copy(alpha = animatedAlpha)
-                ),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-            ) {
-                AnimatedContent(
-                    targetState = Triple(layoutMode, comp1, comp2),
-                    transitionSpec = {
-                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.97f, animationSpec = tween(240))) togetherWith
-                            fadeOut(tween(140))
-                    },
-                    contentKey = { state -> "${state.first.name}_${state.second.name}_${state.third.name}" },
-                    label = "PreviewLayoutContent"
-                ) { target ->
-                    val (mode, leftComp, rightComp) = target
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when (mode) {
-                            WidgetLayoutMode.SINGLE -> {
-                                InteractiveComponentDemo(
-                                    component = leftComp,
-                                    isCompact = false,
-                                    useSampleData = useSampleData,
-                                    liveState = liveState,
-                                    onToggleLiveTask = onToggleLiveTask,
-                                    onToggleLiveReminder = onToggleLiveReminder,
-                                    onQuickLogLiveFocus = onQuickLogLiveFocus
-                                )
-                            }
-                            WidgetLayoutMode.COMBO_HORIZONTAL -> {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                        InteractiveComponentDemo(
-                                            component = leftComp,
-                                            isCompact = true,
-                                            useSampleData = useSampleData,
-                                            liveState = liveState,
-                                            onToggleLiveTask = onToggleLiveTask,
-                                            onToggleLiveReminder = onToggleLiveReminder,
-                                            onQuickLogLiveFocus = onQuickLogLiveFocus
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .width(1.dp)
-                                            .fillMaxHeight()
-                                            .background(Color.White.copy(alpha = 0.10f))
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                        InteractiveComponentDemo(
-                                            component = rightComp,
-                                            isCompact = true,
-                                            useSampleData = useSampleData,
-                                            liveState = liveState,
-                                            onToggleLiveTask = onToggleLiveTask,
-                                            onToggleLiveReminder = onToggleLiveReminder,
-                                            onQuickLogLiveFocus = onQuickLogLiveFocus
-                                        )
-                                    }
-                                }
-                            }
-                            WidgetLayoutMode.COMBO_VERTICAL -> {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        InteractiveComponentDemo(
-                                            component = leftComp,
-                                            isCompact = true,
-                                            useSampleData = useSampleData,
-                                            liveState = liveState,
-                                            onToggleLiveTask = onToggleLiveTask,
-                                            onToggleLiveReminder = onToggleLiveReminder,
-                                            onQuickLogLiveFocus = onQuickLogLiveFocus
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .height(1.dp)
-                                            .fillMaxWidth()
-                                            .background(Color.White.copy(alpha = 0.10f))
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        InteractiveComponentDemo(
-                                            component = rightComp,
-                                            isCompact = true,
-                                            useSampleData = useSampleData,
-                                            liveState = liveState,
-                                            onToggleLiveTask = onToggleLiveTask,
-                                            onToggleLiveReminder = onToggleLiveReminder,
-                                            onQuickLogLiveFocus = onQuickLogLiveFocus
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InteractiveComponentDemo(
-    component: WidgetComponent,
-    isCompact: Boolean,
-    useSampleData: Boolean,
-    liveState: LivePreviewState,
-    onToggleLiveTask: (DailyPlanEntity) -> Unit,
-    onToggleLiveReminder: (StudyReminderEntity) -> Unit,
-    onQuickLogLiveFocus: (Int) -> Unit
-) {
-    val primaryColor = Color(0xFF83C5A8)
-    val textLight = Color(0xFFF8FAFC)
-    val textMuted = Color(0xFFB3BEB7)
-
-    when (component) {
-        WidgetComponent.TASKS -> {
-            var sample1Done by remember { mutableStateOf(true) }
-            var sample2Done by remember { mutableStateOf(false) }
-
-            val tasksToShow = if (useSampleData) {
-                listOf(
-                    DailyPlanEntity(id = -1, dateEpochDay = 0, task = "Review Anatomy Ch. 4", isCompleted = sample1Done),
-                    DailyPlanEntity(id = -2, dateEpochDay = 0, task = "Solve Physics Set 3", isCompleted = sample2Done)
-                )
-            } else {
-                liveState.tasks
-            }
-            val completedCount = tasksToShow.count { it.isCompleted }
-            val totalCount = tasksToShow.size
-            val targetProgress = if (totalCount > 0) completedCount.toFloat() / totalCount else 0f
-            val animatedProgress by animateFloatAsState(
-                targetValue = targetProgress,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "TasksProgress"
-            )
-            val animatedPercent by animateIntAsState(
-                targetValue = (targetProgress * 100).toInt(),
-                label = "TasksPercent"
-            )
-
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.Center
-            ) {
-                val ctx = LocalContext.current
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isCompact) "● TASKS" else "● TODAY'S TASKS",
-                        color = primaryColor,
-                        fontSize = if (isCompact) 10.sp else 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(Color.White.copy(alpha = 0.11f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = if (isCompact) "$completedCount/$totalCount" else "$completedCount/$totalCount • $animatedPercent%",
-                                color = textLight,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                            WidgetHelpers.recordSyncTimestamp(ctx)
-                            WidgetUpdateHelper.updateAll(ctx)
-                            Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-                if (totalCount > 0) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                        color = primaryColor,
-                        trackColor = Color.White.copy(alpha = 0.12f),
-                        strokeCap = StrokeCap.Round
-                    )
-                }
-                Spacer(modifier = Modifier.height(5.dp))
-
-                if (tasksToShow.isEmpty()) {
-                    Text(
-                        text = "No study tasks scheduled today.",
-                        color = textMuted,
-                        fontSize = 11.sp
-                    )
-                } else {
-                    tasksToShow.take(if (isCompact) 2 else 3).forEach { task ->
-                        val rowTextColor by animateColorAsState(
-                            targetValue = if (task.isCompleted) textMuted else textLight,
-                            animationSpec = tween(200),
-                            label = "TaskTextColor_${task.id}"
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    if (useSampleData) {
-                                        if (task.id == -1L) sample1Done = !sample1Done else sample2Done = !sample2Done
-                                    } else {
-                                        onToggleLiveTask(task)
-                                    }
-                                }
-                                .padding(vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = if (task.isCompleted) "✓ " else "○ ",
-                                color = if (task.isCompleted) primaryColor else textLight,
-                                fontSize = if (isCompact) 10.sp else 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = task.task,
-                                color = rowTextColor,
-                                fontSize = if (isCompact) 10.sp else 11.sp,
-                                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        WidgetComponent.REMINDERS -> {
-            var sample1On by remember { mutableStateOf(true) }
-            var sample2On by remember { mutableStateOf(false) }
-
-            val remindersToShow = if (useSampleData) {
-                listOf(
-                    StudyReminderEntity(id = -1, title = "Morning Anatomy Drill", hour = 7, minute = 30, daysOfWeek = "1,2,3,4,5", isEnabled = sample1On),
-                    StudyReminderEntity(id = -2, title = "Evening Question Bank", hour = 20, minute = 0, daysOfWeek = "1,2,3,4,5,6,7", isEnabled = sample2On)
-                )
-            } else {
-                liveState.reminders
-            }
-            val activeCount = remindersToShow.count { it.isEnabled }
-
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.Center
-            ) {
-                val ctx = LocalContext.current
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isCompact) "● REMINDERS" else "● STUDY REMINDERS",
-                        color = primaryColor,
-                        fontSize = if (isCompact) 10.sp else 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(Color.White.copy(alpha = 0.11f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "$activeCount active",
-                                color = textLight,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                            WidgetHelpers.recordSyncTimestamp(ctx)
-                            WidgetUpdateHelper.updateAll(ctx)
-                            Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-
-                if (remindersToShow.isEmpty()) {
-                    Text(
-                        text = "No study reminders scheduled.",
-                        color = textMuted,
-                        fontSize = 11.sp
-                    )
-                } else {
-                    remindersToShow.take(2).forEach { reminder ->
-                        val pillBg by animateColorAsState(
-                            targetValue = if (reminder.isEnabled) primaryColor else Color.White.copy(alpha = 0.10f),
-                            animationSpec = tween(200),
-                            label = "ReminderPill_${reminder.id}"
-                        )
-                        val timeStr = WidgetHelpers.formatTaskReminderTime(reminder.hour, reminder.minute)
-                        val daysStr = WidgetHelpers.formatReminderDaysSummary(reminder.daysOfWeek)
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "$timeStr • $daysStr",
-                                    color = if (reminder.isEnabled) textLight else textMuted,
-                                    fontSize = if (isCompact) 10.sp else 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = reminder.title,
-                                    color = if (reminder.isEnabled) textLight else textMuted,
-                                    fontSize = 9.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(pillBg)
-                                    .clickable {
-                                        if (useSampleData) {
-                                            if (reminder.id == -1L) sample1On = !sample1On else sample2On = !sample2On
-                                        } else {
-                                            onToggleLiveReminder(reminder)
-                                        }
-                                    }
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = if (reminder.isEnabled) "ON" else "OFF",
-                                    color = if (reminder.isEnabled) Color(0xFF0F241A) else textMuted,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        WidgetComponent.COUNTDOWN -> {
-            val zone = ZoneId.systemDefault()
-            val today = LocalDate.now(zone)
-            val nowMillis = System.currentTimeMillis()
-            val itemsList = if (useSampleData) {
-                listOf(
-                    ExamCountdownEntity(id = -1, title = "Final Exam Countdown", subject = "Medicine", targetEpochMillis = nowMillis + (14L * 86_400_000L), createdAtEpochMillis = nowMillis - (16L * 86_400_000L)),
-                    ExamCountdownEntity(id = -2, title = "Physics Midterm", subject = "Physics", targetEpochMillis = nowMillis + (5L * 86_400_000L), createdAtEpochMillis = nowMillis - (15L * 86_400_000L)),
-                    ExamCountdownEntity(id = -3, title = "Organic Chem Quiz", subject = "Chemistry", targetEpochMillis = nowMillis + (1L * 86_400_000L), createdAtEpochMillis = nowMillis - (7L * 86_400_000L))
-                )
-            } else {
-                liveState.countdowns
-            }
-            var index by remember { mutableIntStateOf(0) }
-            val safeIndex = if (itemsList.isNotEmpty()) index % itemsList.size else 0
-            val current = itemsList.getOrNull(safeIndex)
-
-            val ctx = LocalContext.current
-            if (current == null) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("● COUNTDOWN", color = primaryColor, fontSize = if (isCompact) 10.sp else 11.sp, fontWeight = FontWeight.Bold)
-                        PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                            WidgetHelpers.recordSyncTimestamp(ctx)
-                            WidgetUpdateHelper.updateAll(ctx)
-                            Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("No upcoming deadlines", color = textMuted, fontSize = 11.sp)
-                }
-            } else {
-                val badge = WidgetHelpers.formatCountdownBadge(current.targetEpochMillis, today, zone)
-                val subtitle = WidgetHelpers.formatCountdownSubtitle(current, nowMillis, today, zone)
-                val days = WidgetHelpers.calculateCalendarDaysRemaining(current.targetEpochMillis, today, zone)
-                val urgencyColor by animateColorAsState(
-                    targetValue = when {
-                        days == 0L -> Color(0xFFEF5350)
-                        days <= 2L -> Color(0xFFFF7043)
-                        days <= 7L -> Color(0xFFFFB74D)
-                        else -> Color(0xFF81C784)
-                    },
-                    animationSpec = tween(240),
-                    label = "CountdownUrgencyColor"
-                )
-                val progress by animateFloatAsState(
-                    targetValue = WidgetHelpers.computeCountdownProgress(current, nowMillis),
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "CountdownProgress"
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "● DEADLINE",
-                            color = primaryColor,
-                            fontSize = if (isCompact) 10.sp else 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (itemsList.size > 1) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                        .clickable { index = (index + 1) % itemsList.size }
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                ) {
-                                    Text("›", color = textLight, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                                WidgetHelpers.recordSyncTimestamp(ctx)
-                                WidgetUpdateHelper.updateAll(ctx)
-                                Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-
-                    AnimatedContent(
-                        targetState = current.id,
-                        transitionSpec = {
-                            (slideInVertically { it / 2 } + fadeIn(tween(200))) togetherWith
-                                (slideOutVertically { -it / 2 } + fadeOut(tween(140)))
-                        },
-                        label = "CountdownItemAnim"
-                    ) { _ ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = badge,
-                                color = urgencyColor,
-                                fontSize = if (isCompact) 17.sp else 22.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = current.title,
-                                color = textLight,
-                                fontSize = if (isCompact) 10.sp else 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = subtitle,
-                                color = textMuted,
-                                fontSize = 9.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth(0.85f).height(3.dp),
-                        color = urgencyColor,
-                        trackColor = Color.White.copy(alpha = 0.12f),
-                        strokeCap = StrokeCap.Round
-                    )
-                }
-            }
-        }
-
-        WidgetComponent.STREAK -> {
-            var sampleMins by remember { mutableIntStateOf(45) }
-            val currentStreak = if (useSampleData) 7 else liveState.streakData.currentStreak
-            val todayMins = if (useSampleData) sampleMins else liveState.streakData.todayMinutes
-            val goalMins = if (useSampleData) 120 else liveState.streakData.dailyGoalMinutes.coerceAtLeast(1)
-
-            val animatedDays by animateIntAsState(targetValue = currentStreak, label = "StreakDays")
-            val animatedMins by animateIntAsState(targetValue = todayMins, label = "StreakTodayMins")
-            val targetProgress = (todayMins.toFloat() / goalMins).coerceIn(0f, 1f)
-            val animatedProgress by animateFloatAsState(
-                targetValue = targetProgress,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "StreakProgress"
-            )
-            val goalMet = todayMins >= goalMins
-
-            val ctx = LocalContext.current
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isCompact) "● STREAK" else "● FOCUS STREAK",
-                        color = primaryColor,
-                        fontSize = if (isCompact) 10.sp else 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                        WidgetHelpers.recordSyncTimestamp(ctx)
-                        WidgetUpdateHelper.updateAll(ctx)
-                        Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                Text(
-                    text = "🔥 $animatedDays Days",
-                    color = Color(0xFFFF7043),
-                    fontSize = if (isCompact) 18.sp else 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "$animatedMins/${goalMins}m (${(targetProgress * 100).toInt()}%)",
-                    color = if (goalMet) primaryColor else textLight.copy(alpha = 0.85f),
-                    fontSize = 10.sp
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.fillMaxWidth(0.85f).height(3.dp),
-                    color = if (goalMet) primaryColor else Color(0xFFFF7043),
-                    trackColor = Color.White.copy(alpha = 0.12f),
-                    strokeCap = StrokeCap.Round
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(primaryColor)
-                        .clickable {
-                            if (useSampleData) sampleMins += 30 else onQuickLogLiveFocus(30)
-                        }
-                        .padding(horizontal = 9.dp, vertical = 2.dp)
-                ) {
-                    Text("+30m Log", color = Color(0xFF0F241A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        WidgetComponent.QUOTE -> {
-            val ctx = LocalContext.current
-            val pool = if (useSampleData) QuoteProvider.getQuotesForCategory(QuoteCategory.GENERAL) else liveState.quotePool
-            var sampleQuoteIndex by remember {
-                mutableIntStateOf(WidgetHelpers.resolveDefaultQuoteIndex(pool.size))
-            }
-            val effectiveIndex = if (useSampleData) sampleQuoteIndex else liveState.quoteIndex
-
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                AnimatedContent(
-                    targetState = effectiveIndex,
-                    transitionSpec = {
-                        (slideInVertically { it / 3 } + fadeIn(tween(220))) togetherWith
-                            (slideOutVertically { -it / 3 } + fadeOut(tween(150)))
-                    },
-                    label = "QuoteCycleAnim"
-                ) { idx ->
-                    val q = if (pool.isNotEmpty()) pool[((idx % pool.size) + pool.size) % pool.size] else QuoteProvider.quotes[0]
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "“${q.text}”",
-                            color = textLight,
-                            fontSize = if (isCompact) 10.sp else 11.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "- ${q.author}",
-                            color = primaryColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable {
-                                if (pool.isNotEmpty()) {
-                                    if (useSampleData) {
-                                        sampleQuoteIndex = (sampleQuoteIndex + 1) % pool.size
-                                    } else {
-                                        WidgetHelpers.advanceSyncedQuoteIndex(
-                                            context = ctx,
-                                            category = liveState.quoteCategory,
-                                            totalQuotes = pool.size
-                                        )
-                                        WidgetUpdateHelper.updateQuoteWidgets(ctx)
-                                    }
-                                }
-                            }
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text("Next ›", color = textLight, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                        WidgetHelpers.recordSyncTimestamp(ctx)
-                        WidgetUpdateHelper.updateAll(ctx)
-                        Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-
-        WidgetComponent.USAGE -> {
-            val totalMins = if (useSampleData) 165L else liveState.usageTotalMins
-            val topApp = if (useSampleData) "" else liveState.topDistractingApp
-            val granted = useSampleData || liveState.hasUsagePermission
-            val h = totalMins / 60
-            val m = totalMins % 60
-            val str = if (h > 0) "${h}h ${m}m" else "${m}m"
-
-            val ctx = LocalContext.current
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isCompact) "● BALANCE" else "● DIGITAL BALANCE",
-                        color = primaryColor,
-                        fontSize = if (isCompact) 10.sp else 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                        WidgetHelpers.recordSyncTimestamp(ctx)
-                        WidgetUpdateHelper.updateAll(ctx)
-                        Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                if (!granted) {
-                    Text(
-                        text = "Access Off",
-                        color = Color(0xFFFFB74D),
-                        fontSize = if (isCompact) 15.sp else 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Grant Usage Access",
-                        color = primaryColor,
-                        fontSize = 10.sp
-                    )
-                } else {
-                    Text(
-                        text = str,
-                        color = textLight,
-                        fontSize = if (isCompact) 18.sp else 23.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (topApp.isNotBlank()) "⚠️ Top: $topApp" else "🌿 Mindful Usage",
-                        color = if (topApp.isNotBlank()) Color(0xFFFFB74D) else primaryColor,
-                        fontSize = 10.sp,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        WidgetComponent.ANALYTICS -> {
-            val weekMins = if (useSampleData) 870 else liveState.weekTotalMinutes
-            val completedCount = if (useSampleData) 6 else liveState.weekCompletedCount
-            val weekHours = String.format("%.1f", weekMins / 60.0)
-            val goal = if (useSampleData) 120 else liveState.streakData.dailyGoalMinutes.coerceAtLeast(30)
-            val animatedProgress by animateFloatAsState(
-                targetValue = (weekMins.toFloat() / (goal * 7f)).coerceIn(0f, 1f),
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "AnalyticsProgress"
-            )
-
-            val ctx = LocalContext.current
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isCompact) "● ANALYTICS" else "● WEEKLY INSIGHTS",
-                        color = primaryColor,
-                        fontSize = if (isCompact) 10.sp else 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    PreviewRefreshButton(tintColor = textLight, compact = isCompact) {
-                        WidgetHelpers.recordSyncTimestamp(ctx)
-                        WidgetUpdateHelper.updateAll(ctx)
-                        Toast.makeText(ctx, "Widgets synced", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                Text(
-                    text = "$weekHours hrs",
-                    color = textLight,
-                    fontSize = if (isCompact) 18.sp else 23.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "🎯 $completedCount sessions this week",
-                    color = textMuted,
-                    fontSize = 10.sp,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.fillMaxWidth(0.85f).height(3.dp),
-                    color = primaryColor,
-                    trackColor = Color.White.copy(alpha = 0.12f),
-                    strokeCap = StrokeCap.Round
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewRefreshButton(
-    tintColor: Color,
-    compact: Boolean = false,
-    onClick: () -> Unit
-) {
-    val sizeDp = if (compact) 21.dp else 23.dp
-    val iconDp = if (compact) 11.dp else 12.dp
-    Box(
-        modifier = Modifier
-            .size(sizeDp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_widget_refresh),
-            contentDescription = "Refresh Widget",
-            tint = tintColor.copy(alpha = 0.92f),
-            modifier = Modifier.size(iconDp)
+    val listState = rememberLazyListState()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
         )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(items, key = { it.name }) { item ->
+                val isSelected = selectedItem == item
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelect(item) },
+                    label = { Text(label(item), maxLines = 1) },
+                    leadingIcon = if (isSelected) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier.heightIn(min = 44.dp)
+                )
+            }
+        }
     }
 }

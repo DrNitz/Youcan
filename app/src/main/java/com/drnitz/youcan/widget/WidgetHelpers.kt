@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.drnitz.youcan.data.local.entity.DailyPlanEntity
 import com.drnitz.youcan.data.local.entity.ExamCountdownEntity
+import com.drnitz.youcan.data.local.entity.FavoriteQuoteEntity
 import com.drnitz.youcan.data.local.entity.StudyReminderEntity
 import com.drnitz.youcan.data.local.entity.UserMantraEntity
 import com.drnitz.youcan.domain.model.Quote
@@ -16,12 +17,24 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
+enum class QuoteSourceMode(val id: String, val label: String) {
+    ALL("ALL", "All Quotes"),
+    FAVORITES_ONLY("FAVORITES_ONLY", "Favorites Only"),
+    CUSTOM_ONLY("CUSTOM_ONLY", "My Quotes Only");
+
+    companion object {
+        fun fromId(id: String?): QuoteSourceMode =
+            entries.firstOrNull { it.id == id } ?: ALL
+    }
+}
+
 object WidgetHelpers {
 
     private const val PREFS_NAME = "youcan_widget_prefs"
     private const val KEY_QUOTE_SYNC_DAY = "quote_sync_epoch_day"
     private const val KEY_QUOTE_SYNC_CATEGORY = "quote_sync_category"
     private const val KEY_QUOTE_SYNC_INDEX = "quote_sync_index"
+    private const val KEY_QUOTE_SOURCE_MODE = "quote_source_mode"
     private const val KEY_LAST_SYNC_MILLIS = "widget_last_sync_millis"
 
     val syncedQuoteRevision = MutableStateFlow(0L)
@@ -39,23 +52,88 @@ object WidgetHelpers {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         val lastSync = sp.getLong(KEY_LAST_SYNC_MILLIS, 0L)
-        if (lastSync <= 0L) return "● SYNCED"
+        if (lastSync <= 0L) return "SYNCED"
         val timeText = Instant.ofEpochMilli(lastSync)
             .atZone(zoneId)
             .format(DateTimeFormatter.ofPattern("HH:mm"))
-        return "● SYNCED $timeText"
+        return "SYNCED $timeText"
+    }
+
+    fun computeWeeklyDayMinutes(
+        sessions: List<com.drnitz.youcan.data.local.entity.FocusSessionEntity>,
+        today: LocalDate,
+        zoneId: ZoneId
+    ): List<Int> {
+        val startOfWeek = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        val totals = MutableList(7) { 0 }
+        for (session in sessions) {
+            val date = Instant.ofEpochMilli(session.startTime).atZone(zoneId).toLocalDate()
+            val idx = ChronoUnit.DAYS.between(startOfWeek, date).toInt()
+            if (idx in 0..6) {
+                totals[idx] += (session.durationSeconds / 60).coerceAtLeast(0)
+            }
+        }
+        return totals
+    }
+
+    fun resolveQuoteSourceMode(sp: SharedPreferences): QuoteSourceMode =
+        QuoteSourceMode.fromId(sp.getString(KEY_QUOTE_SOURCE_MODE, null))
+
+    fun getQuoteSourceMode(context: Context): QuoteSourceMode =
+        resolveQuoteSourceMode(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+
+    fun setQuoteSourceMode(context: Context, mode: QuoteSourceMode) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_QUOTE_SOURCE_MODE, mode.id)
+            .apply()
+        syncedQuoteRevision.value = syncedQuoteRevision.value + 1L
+    }
+
+    /** Splits multi-line custom quote drafts cleanly while stripping common bullet/list markers. */
+    fun parseBulkCustomQuotes(rawInput: String): List<String> {
+        return rawInput.lineSequence()
+            .map { line ->
+                line.trim()
+                    .replace(Regex("""^(?:[-*•]+|\d+[.)])\s*"""), "")
+                    .trim()
+            }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
     }
 
     fun buildQuotePool(
         category: QuoteCategory,
-        activeMantras: List<UserMantraEntity>
+        activeMantras: List<UserMantraEntity>,
+        favoriteQuotes: List<FavoriteQuoteEntity> = emptyList(),
+        sourceMode: QuoteSourceMode = QuoteSourceMode.ALL
     ): List<Quote> {
         val base = QuoteProvider.getQuotesForCategory(category)
-        if (activeMantras.isEmpty()) return base
         val mantraQuotes = activeMantras.map {
             Quote(text = it.text, author = "Personal Mantra", category = category)
         }
-        return mantraQuotes + base
+        return when (sourceMode) {
+            QuoteSourceMode.CUSTOM_ONLY -> {
+                if (mantraQuotes.isNotEmpty()) mantraQuotes else base
+            }
+            QuoteSourceMode.FAVORITES_ONLY -> {
+                if (favoriteQuotes.isNotEmpty()) {
+                    favoriteQuotes.map { fav ->
+                        val favCategory = QuoteCategory.entries.firstOrNull {
+                            it.id.equals(fav.category, ignoreCase = true) ||
+                                it.name.equals(fav.category, ignoreCase = true)
+                        } ?: category
+                        Quote(text = fav.quoteText, author = fav.author, category = favCategory)
+                    }
+                } else {
+                    if (mantraQuotes.isEmpty()) base else mantraQuotes + base
+                }
+            }
+            QuoteSourceMode.ALL -> {
+                if (mantraQuotes.isEmpty()) base else mantraQuotes + base
+            }
+        }
     }
 
     fun resolveSyncedQuoteIndex(

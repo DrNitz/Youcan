@@ -20,7 +20,7 @@ class QuoteRepository(
 
     suspend fun toggleFavorite(text: String, author: String, category: String = "GENERAL"): Boolean {
         val favorited = favoriteQuoteDao.isFavorited(text, author)
-        return if (favorited) {
+        val result = if (favorited) {
             favoriteQuoteDao.deleteByTextAndAuthor(text, author)
             false
         } else {
@@ -33,10 +33,13 @@ class QuoteRepository(
             )
             true
         }
+        runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateQuoteWidgets(com.drnitz.youcan.YoucanApplication.instance) }
+        return result
     }
 
     suspend fun removeFavorite(entity: FavoriteQuoteEntity) {
         favoriteQuoteDao.deleteFavorite(entity)
+        runCatching { com.drnitz.youcan.widget.WidgetUpdateHelper.updateQuoteWidgets(com.drnitz.youcan.YoucanApplication.instance) }
     }
 
     fun getAllMantras(): Flow<List<UserMantraEntity>> = userMantraDao.getAllMantras()

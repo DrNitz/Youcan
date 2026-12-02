@@ -110,11 +110,9 @@ object StreakPosterRenderer {
 
         when (config.style) {
             StreakPosterStyle.FLAME_HERO -> {
-                // 1. Halo + Flame Vector
                 drawFlamePosterEmblem(canvas, centerX, cursorY, 92f, if (config.darkSurface) 0xFF131A22.toInt() else 0xFFFFFFFF.toInt(), accentStart, accentEnd, borderStroke)
                 cursorY += 235f
 
-                // 2. Oversized Streak Count & Label
                 val countValue = if (config.showWeekUnit) insights.currentWeekStreakCount else streakData.currentStreak
                 val heroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = textPrimary
@@ -148,11 +146,9 @@ object StreakPosterRenderer {
                 canvas.drawText(subtitleStr, centerX, cursorY, subtitlePaint)
                 cursorY += 96f
 
-                // 3. M-S Weekly Circles
                 drawWeekCirclesRow(canvas, insights, centerX, cursorY, w - 260f, textPrimary, textMuted, accentStart, accentEnd)
                 cursorY += 140f
 
-                // 4. Stats Box
                 val statsBox = RectF(132f, cursorY, w - 132f, cursorY + 210f)
                 val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = if (config.darkSurface) cardBg else 0xFFF8FAFC.toInt()
@@ -185,7 +181,6 @@ object StreakPosterRenderer {
                 }
                 cursorY += 250f
 
-                // 5. Earned Badge Banner
                 if (isStory || h >= 1320f) {
                     val medalBox = RectF(132f, cursorY, w - 132f, cursorY + 150f)
                     val medalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = badgeBg }

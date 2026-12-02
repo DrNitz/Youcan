@@ -698,6 +698,7 @@ private fun AppDestination.selectionRotation(): Float = when (this) {
     AppDestination.USAGE -> 0f
     AppDestination.WIDGET_STUDIO -> 90f
     AppDestination.SETTINGS -> 120f
+    AppDestination.CUSTOMIZE_WORKSPACE -> 0f
     AppDestination.BLOCKER -> 0f
     AppDestination.MASCOTS -> -6f
     AppDestination.MORE -> 0f
@@ -715,6 +716,7 @@ private fun AppDestination.selectionScale(): Float = when (this) {
     AppDestination.MASCOTS -> 1.10f
     AppDestination.WIDGET_STUDIO -> 1.08f
     AppDestination.SETTINGS -> 1.10f
+    AppDestination.CUSTOMIZE_WORKSPACE -> 1.08f
     AppDestination.MORE -> 1.10f
     AppDestination.HOME -> 1.06f
 }

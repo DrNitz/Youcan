@@ -138,13 +138,11 @@ fun MotivationalQuoteCard(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
-            // 1. Header: Understated Editorial Category (Left) & Quiet Micro-Actions (Right)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Editorial Category Tag
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -169,7 +167,6 @@ fun MotivationalQuoteCard(
                     )
                 }
 
-                // Low-profile micro actions: Refresh, Favorite, Share
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -277,7 +274,6 @@ fun MotivationalQuoteCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 2. Quote Body: Literary Serif Presentation (Zero Truncation)
             AnimatedContent(
                 targetState = currentQuote,
                 transitionSpec = {
@@ -300,7 +296,6 @@ fun MotivationalQuoteCard(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // 3. Footer Row: Author attribution (Left) & Understated Mantra Action (Right)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

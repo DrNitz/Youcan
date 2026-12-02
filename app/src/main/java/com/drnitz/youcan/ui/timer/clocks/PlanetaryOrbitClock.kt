@@ -98,7 +98,6 @@ fun PlanetaryOrbitClock(
             val outerOrbitRadius = orbitRadius + 10f
             val innerRingRadius = orbitRadius * 0.72f
 
-            // 1. Subtle Outer Star Dust Orbit Ring + precision orbital ticks
             drawCircle(
                 color = outlineColor.copy(alpha = 0.25f),
                 radius = outerOrbitRadius,
@@ -119,7 +118,6 @@ fun PlanetaryOrbitClock(
                 majorColor = accentColor.copy(alpha = 0.45f)
             )
 
-            // 2. Primary Planetary Orbit Path
             drawCircle(
                 color = outlineColor.copy(alpha = 0.35f),
                 radius = orbitRadius,
@@ -127,7 +125,6 @@ fun PlanetaryOrbitClock(
                 style = Stroke(width = 2.dp.toPx())
             )
 
-            // 3. Swept Orbit Arc (Remaining Time Trail) aligned cleanly to 12 o'clock
             val sweepDeg = progressRatio * 360f
             drawArcSweepGradient(
                 center = Offset(cx, cy),
@@ -139,12 +136,10 @@ fun PlanetaryOrbitClock(
                 endColor = accentColor.copy(alpha = 0.14f)
             )
 
-            // 4. Orbiting Moon / Satellite
             val rad = Math.toRadians(moonAngle.toDouble())
             val moonX = cx + orbitRadius * cos(rad).toFloat()
             val moonY = cy + orbitRadius * sin(rad).toFloat()
 
-            // Moon halo & body
             drawCircle(
                 color = accentColor.copy(alpha = 0.25f),
                 radius = 10f * pulseGlow,
@@ -156,7 +151,6 @@ fun PlanetaryOrbitClock(
                 center = Offset(moonX, moonY)
             )
 
-            // 5. Inner Core Celestial Disc
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(

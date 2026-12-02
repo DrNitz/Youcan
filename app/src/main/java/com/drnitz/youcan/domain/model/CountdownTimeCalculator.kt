@@ -76,31 +76,26 @@ object CountdownTimeCalculator {
 
         var temp = now
 
-        // 1. Months
         val months = ChronoUnit.MONTHS.between(temp, target)
         if (months > 0) {
             temp = temp.plusMonths(months)
         }
 
-        // 2. Days
         val days = ChronoUnit.DAYS.between(temp, target)
         if (days > 0) {
             temp = temp.plusDays(days)
         }
 
-        // 3. Hours
         val hours = ChronoUnit.HOURS.between(temp, target)
         if (hours > 0) {
             temp = temp.plusHours(hours)
         }
 
-        // 4. Minutes
         val minutes = ChronoUnit.MINUTES.between(temp, target)
         if (minutes > 0) {
             temp = temp.plusMinutes(minutes)
         }
 
-        // 5. Seconds
         val seconds = ChronoUnit.SECONDS.between(temp, target)
 
         return CountdownTimeRemaining(

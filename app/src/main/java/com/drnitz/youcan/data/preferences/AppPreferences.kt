@@ -10,7 +10,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.drnitz.youcan.domain.model.AppFeatureModule
 import com.drnitz.youcan.domain.model.QuoteCategory
+import com.drnitz.youcan.domain.model.ResolvedWorkspace
+import com.drnitz.youcan.domain.model.WorkspacePreset
+import com.drnitz.youcan.domain.model.resolveWorkspaceState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -116,7 +120,10 @@ data class UserPreferences(
     val hasCompletedMascotOnboarding: Boolean = false,
     val showMascotOnTimer: Boolean = false,
     val showMascotOnBlocker: Boolean = true,
-    val showMascotInNotifications: Boolean = false
+    val showMascotInNotifications: Boolean = false,
+    val workspacePresetId: String = WorkspacePreset.FULL.id,
+    val enabledFeatureModuleIds: Set<String> = AppFeatureModule.entries.map { it.id }.toSet(),
+    val featureModuleOrderIds: List<String> = AppFeatureModule.entries.map { it.id }
 ) {
     val isDarkMode: Boolean?
         get() = when (darkMode) {
@@ -124,6 +131,12 @@ data class UserPreferences(
             "light" -> false
             else -> null
         }
+
+    fun resolveWorkspace(): ResolvedWorkspace = resolveWorkspaceState(
+        presetId = workspacePresetId,
+        enabledIds = enabledFeatureModuleIds,
+        orderIds = featureModuleOrderIds
+    )
 }
 
 class AppPreferences(private val context: Context) {
@@ -168,6 +181,9 @@ class AppPreferences(private val context: Context) {
         val SHOW_MASCOT_ON_TIMER = booleanPreferencesKey("show_mascot_on_timer")
         val SHOW_MASCOT_ON_BLOCKER = booleanPreferencesKey("show_mascot_on_blocker")
         val SHOW_MASCOT_IN_NOTIFICATIONS = booleanPreferencesKey("show_mascot_in_notifications")
+        val WORKSPACE_PRESET = stringPreferencesKey("workspace_preset")
+        val ENABLED_FEATURE_MODULES = androidx.datastore.preferences.core.stringSetPreferencesKey("enabled_feature_modules")
+        val FEATURE_MODULE_ORDER = stringPreferencesKey("feature_module_order")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -224,7 +240,15 @@ class AppPreferences(private val context: Context) {
             hasCompletedMascotOnboarding = prefs[Keys.MASCOT_ONBOARDING_DONE] ?: false,
             showMascotOnTimer = prefs[Keys.SHOW_MASCOT_ON_TIMER] ?: false,
             showMascotOnBlocker = prefs[Keys.SHOW_MASCOT_ON_BLOCKER] ?: true,
-            showMascotInNotifications = prefs[Keys.SHOW_MASCOT_IN_NOTIFICATIONS] ?: false
+            showMascotInNotifications = prefs[Keys.SHOW_MASCOT_IN_NOTIFICATIONS] ?: false,
+            workspacePresetId = prefs[Keys.WORKSPACE_PRESET] ?: WorkspacePreset.FULL.id,
+            enabledFeatureModuleIds = prefs[Keys.ENABLED_FEATURE_MODULES]
+                ?: AppFeatureModule.entries.map { it.id }.toSet(),
+            featureModuleOrderIds = prefs[Keys.FEATURE_MODULE_ORDER]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: AppFeatureModule.entries.map { it.id }
         )
     }
 
@@ -423,6 +447,38 @@ class AppPreferences(private val context: Context) {
     suspend fun setShowQuoteOnBlock(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SHOW_QUOTE_ON_BLOCK] = enabled
+        }
+    }
+
+    suspend fun applyWorkspacePreset(preset: WorkspacePreset) {
+        val enabledIds = preset.enabledModules().map { it.id }.toSet()
+        val orderedIds = preset.preferredOrder().joinToString(",") { it.id }
+        context.dataStore.edit { prefs ->
+            prefs[Keys.WORKSPACE_PRESET] = preset.id
+            prefs[Keys.ENABLED_FEATURE_MODULES] = enabledIds
+            prefs[Keys.FEATURE_MODULE_ORDER] = orderedIds
+        }
+    }
+
+    suspend fun setFeatureModuleOrder(order: List<AppFeatureModule>) {
+        val normalized = AppFeatureModule.normalizeOrder(order.map { it.id })
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FEATURE_MODULE_ORDER] = normalized.joinToString(",") { it.id }
+            prefs[Keys.WORKSPACE_PRESET] = WorkspacePreset.CUSTOM.id
+        }
+    }
+
+    suspend fun setFeatureModuleEnabled(module: AppFeatureModule, enabled: Boolean) {
+        val defaultIds = AppFeatureModule.entries.map { it.id }.toSet()
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.ENABLED_FEATURE_MODULES] ?: defaultIds).toMutableSet()
+            if (enabled) {
+                current.add(module.id)
+            } else {
+                current.remove(module.id)
+            }
+            prefs[Keys.ENABLED_FEATURE_MODULES] = current
+            prefs[Keys.WORKSPACE_PRESET] = WorkspacePreset.CUSTOM.id
         }
     }
 

@@ -290,13 +290,11 @@ class FocusTimerService : Service() {
     private suspend fun advancePhase(current: TimerSnapshot, completedNaturally: Boolean) {
         val userPrefs = app.preferences.userPreferencesFlow.first()
 
-        // 1. Play sound/vibration alert
         app.soundEffectManager.playPhaseEndAlert(
             soundEnabled = userPrefs.soundAlertEnabled,
             vibrationEnabled = userPrefs.vibrationAlertEnabled
         )
 
-        // 2. Log session if FOCUS completed
         if (current.phase == TimerPhase.FOCUS && completedNaturally) {
             sessionRepo.logSession(
                 startTime = sessionStartTimeMillis,
@@ -309,7 +307,6 @@ class FocusTimerService : Service() {
             )
         }
 
-        // 3. Determine next phase
         val nextPhase: TimerPhase
         var nextCycle = current.currentCycle
         val nextTotalSeconds: Int

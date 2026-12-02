@@ -20,7 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,25 +38,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.drnitz.youcan.AppDestination
 import com.drnitz.youcan.core.designsystem.MinTouchTargetBox
+import com.drnitz.youcan.core.designsystem.PillShape
 import com.drnitz.youcan.core.designsystem.components.ThemeSwitch
 import com.drnitz.youcan.core.util.rememberHapticFeedback
+import com.drnitz.youcan.domain.model.AppFeatureModule
+import com.drnitz.youcan.domain.model.ResolvedWorkspace
+import com.drnitz.youcan.domain.model.WorkspacePreset
+import com.drnitz.youcan.domain.model.resolveWorkspaceState
 
 data class HubNavigationItem(
     val destination: AppDestination,
     val title: String,
     val icon: ImageVector,
     val badge: String? = null,
-    val isRunning: Boolean = false
+    val isRunning: Boolean = false,
+    val tasksTab: Int? = null
 )
 
 /**
- * Pure App Navigation Command Deck.
- *
- * Clean, compact, and non-repetitive navigation hub for switching between
- * all 10 app destinations with comfortable touch targets and live status telemetry.
+ * Navigation hub modal sheet for switching destinations and viewing active timer telemetry.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +66,9 @@ fun QuickActionHubSheet(
     onDismiss: () -> Unit,
     currentDestination: AppDestination,
     onNavigate: (AppDestination) -> Unit,
+    onNavigateWithTasksTab: ((AppDestination, Int?) -> Unit)? = null,
+    onOpenCustomize: (() -> Unit)? = null,
+    workspace: ResolvedWorkspace = remember { resolveWorkspaceState(WorkspacePreset.FULL.id, null, emptyList()) },
     onNewTask: () -> Unit = {},
     onNewCountdown: () -> Unit = {},
     onNewReminder: () -> Unit = {},
@@ -79,68 +84,35 @@ fun QuickActionHubSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = rememberHapticFeedback()
 
-    // Daily Core Navigation (4 primary focus hubs)
-    val dailyCoreItems = remember(currentDestination, isFocusTimerRunning, focusSecondsRemaining, pendingTasksCount, currentStreak) {
-        listOf(
+    val orderedItems = remember(workspace, isFocusTimerRunning, focusSecondsRemaining, pendingTasksCount, currentStreak) {
+        val list = workspace.enabledModules.mapIndexed { index, module ->
+            val title = when (module) {
+                AppFeatureModule.TIMER -> if (isFocusTimerRunning) "${focusSecondsRemaining / 60}m Left" else "Focus"
+                AppFeatureModule.HOME -> "Home"
+                AppFeatureModule.MASCOTS -> "Mascots"
+                AppFeatureModule.WIDGET_STUDIO -> "Widgets"
+                AppFeatureModule.BLOCKER -> "Shield"
+                AppFeatureModule.USAGE -> "Usage"
+                else -> module.title
+            }
+            val telemetryBadge = when (module) {
+                AppFeatureModule.TASKS -> if (pendingTasksCount > 0) "$pendingTasksCount" else null
+                AppFeatureModule.STREAKS -> if (currentStreak > 0) "${currentStreak}d" else null
+                else -> null
+            }
             HubNavigationItem(
-                destination = AppDestination.HOME,
-                title = "Home",
-                icon = AppIcons.House
-            ),
-            HubNavigationItem(
-                destination = AppDestination.TIMER,
-                title = if (isFocusTimerRunning) "${focusSecondsRemaining / 60}m Left" else "Focus",
-                icon = AppIcons.Timer,
-                isRunning = isFocusTimerRunning
-            ),
-            HubNavigationItem(
-                destination = AppDestination.TASKS,
-                title = "Schedule",
-                icon = AppIcons.CircleCheckBig,
-                badge = if (pendingTasksCount > 0) "$pendingTasksCount" else null
-            ),
-            HubNavigationItem(
-                destination = AppDestination.STREAKS,
-                title = "Streaks",
-                icon = AppIcons.Flame,
-                badge = if (currentStreak > 0) "${currentStreak}d" else null
+                destination = module.toDestination(),
+                title = title,
+                icon = module.navIcon(),
+                badge = telemetryBadge ?: if (index == 0) "Start" else null,
+                isRunning = module == AppFeatureModule.TIMER && isFocusTimerRunning,
+                tasksTab = module.targetTasksTabOrNull()
             )
-        )
-    }
-
-    // Tools & Intelligence (6 secondary feature hubs, 3-column grid)
-    val toolsItems = remember(currentDestination) {
-        listOf(
-            HubNavigationItem(
-                destination = AppDestination.COUNTDOWNS,
-                title = "Countdowns",
-                icon = AppIcons.CalendarDays
-            ),
-            HubNavigationItem(
-                destination = AppDestination.ANALYTICS,
-                title = "Analytics",
-                icon = AppIcons.ChartColumn
-            ),
-            HubNavigationItem(
-                destination = AppDestination.BLOCKER,
-                title = "Shield",
-                icon = Icons.Rounded.Security
-            ),
-            HubNavigationItem(
-                destination = AppDestination.USAGE,
-                title = "Usage",
-                icon = AppIcons.Smartphone
-            ),
-            HubNavigationItem(
-                destination = AppDestination.WIDGET_STUDIO,
-                title = "Widgets",
-                icon = AppIcons.LayoutGrid
-            ),
-            HubNavigationItem(
-                destination = AppDestination.SETTINGS,
-                title = "Settings",
-                icon = AppIcons.Settings
-            )
+        }
+        list + HubNavigationItem(
+            destination = AppDestination.SETTINGS,
+            title = "Settings",
+            icon = AppIcons.Settings
         )
     }
 
@@ -159,30 +131,25 @@ fun QuickActionHubSheet(
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp)
         ) {
-            // Header: Overline + Active Telemetry + Close Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        text = "YOUCAN",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.3.sp
-                        ),
-                        color = MaterialTheme.colorScheme.primary
+                        text = if (isFocusTimerRunning) "Timer running · ${focusSecondsRemaining / 60}m left" else "Quick Switch",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isFocusTimerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (isFocusTimerRunning) "Timer running • ${focusSecondsRemaining / 60}m left" else "Jump to any screen",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        ),
-                        color = if (isFocusTimerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
+                        text = if (onOpenCustomize != null) "Tap a screen or customize order" else "Jump to any screen",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -190,6 +157,33 @@ fun QuickActionHubSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (onOpenCustomize != null) {
+                        MinTouchTargetBox(
+                            onClick = {
+                                haptic.lightClick()
+                                onDismiss()
+                                onOpenCustomize()
+                            },
+                            clipShape = PillShape
+                        ) {
+                            Surface(
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = "Customize Start Screen & Features",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (onOpenVoice != null) {
                         MinTouchTargetBox(
                             onClick = {
@@ -203,7 +197,7 @@ fun QuickActionHubSheet(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -244,89 +238,35 @@ fun QuickActionHubSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "DAILY",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.1.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                dailyCoreItems.forEach { item ->
-                    HubDestinationTile(
-                        item = item,
-                        isSelected = currentDestination == item.destination,
-                        onClick = {
-                            haptic.lightClick()
-                            onDismiss()
-                            onNavigate(item.destination)
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "TOOLS & STATS",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.1.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Row 1 of Tools (Countdowns, Analytics, Shield)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                toolsItems.take(3).forEach { item ->
-                    HubDestinationTile(
-                        item = item,
-                        isSelected = currentDestination == item.destination,
-                        onClick = {
-                            haptic.lightClick()
-                            onDismiss()
-                            onNavigate(item.destination)
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Row 2 of Tools (Usage, Widgets, Settings)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                toolsItems.drop(3).forEach { item ->
-                    HubDestinationTile(
-                        item = item,
-                        isSelected = currentDestination == item.destination,
-                        onClick = {
-                            haptic.lightClick()
-                            onDismiss()
-                            onNavigate(item.destination)
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+            val rows = remember(orderedItems) { orderedItems.chunked(3) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { item ->
+                            HubDestinationTile(
+                                item = item,
+                                isSelected = currentDestination == item.destination,
+                                onClick = {
+                                    haptic.lightClick()
+                                    onDismiss()
+                                    if (onNavigateWithTasksTab != null) {
+                                        onNavigateWithTasksTab(item.destination, item.tasksTab)
+                                    } else {
+                                        onNavigate(item.destination)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(3 - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
@@ -385,9 +325,8 @@ private fun HubDestinationTile(
 
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 10.5.sp
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     ),
                     color = when {
                         isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -399,7 +338,6 @@ private fun HubDestinationTile(
                 )
             }
 
-            // Notification / status badge
             if (item.badge != null) {
                 Surface(
                     shape = CircleShape,
@@ -411,11 +349,10 @@ private fun HubDestinationTile(
                     Text(
                         text = item.badge,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                     )
                 }
             } else if (item.isRunning) {

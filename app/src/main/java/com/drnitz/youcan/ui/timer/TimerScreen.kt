@@ -90,11 +90,7 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 /**
- * Focus Screen:
- * - Minimalist focus toolbar (Subject, Note, Display Options)
- * - Tactile quick-duration pills (15m, 25m, 45m, 60m)
- * - Hero Start pill when idle; balanced 3-button dock when running
- * - Responsive across compact phones, foldables, and landscape tablets
+ * Focus timer screen with toolbar controls, clock face styles, duration presets, and quote banner.
  */
 @Composable
 fun TimerScreen(
@@ -385,7 +381,6 @@ fun TimerScreen(
             ) {
 
 
-                // 1. Top Minimalist Toolbar (3 compact pills)
                 AnimatedVisibility(
                     visible = showDetails,
                     enter = fadeIn(tween(200)),
@@ -413,14 +408,12 @@ fun TimerScreen(
                     )
                 }
 
-                // 2. Hero Center Clock Face
                 TimerRing(
                     snapshot = snapshot,
                     clockStyle = userPreferences.clockStyle,
                     size = ringSize
                 )
 
-                // 3. Quick Duration Pills (when IDLE)
                 if (snapshot.status == TimerStatus.IDLE || snapshot.status == TimerStatus.COMPLETED) {
                     QuickDurationPills(
                         totalSeconds = snapshot.totalSeconds,
@@ -431,7 +424,6 @@ fun TimerScreen(
                     )
                 }
 
-                // 4. Primary Controls (Start Focus pill or 3-button dock)
                 TimerControls(
                     status = snapshot.status,
                     onStart = {
@@ -453,7 +445,6 @@ fun TimerScreen(
                     }
                 )
 
-                // 5. Subtle Inspiration Quote Banner
                 AnimatedVisibility(
                     visible = showDetails,
                     enter = fadeIn(tween(200)),
