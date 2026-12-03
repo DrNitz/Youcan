@@ -33,8 +33,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +73,7 @@ internal data class LivePreviewState(
     val tasks: List<DailyPlanEntity> = emptyList(),
     val reminders: List<StudyReminderEntity> = emptyList(),
     val countdowns: List<ExamCountdownEntity> = emptyList(),
+    val countdownIndex: Int = 0,
     val streakData: StreakData = StreakData(),
     val weekTotalMinutes: Int = 0,
     val weekCompletedCount: Int = 0,
@@ -604,9 +607,15 @@ private fun InteractiveBentoDemo(
         }
 
         WidgetComponent.COUNTDOWN -> {
-            val today = remember { LocalDate.now() }
             val zone = remember { ZoneId.systemDefault() }
-            val nowMillis = remember { System.currentTimeMillis() }
+            var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    kotlinx.coroutines.delay(30_000L)
+                    nowMillis = System.currentTimeMillis()
+                }
+            }
+            val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
             val current = if (useSampleData) {
                 ExamCountdownEntity(
                     id = -1,
@@ -616,33 +625,35 @@ private fun InteractiveBentoDemo(
                     createdAtEpochMillis = nowMillis - 18L * 24 * 60 * 60 * 1000
                 )
             } else {
-                liveState.countdowns.firstOrNull()
+                liveState.countdowns.getOrNull(
+                    liveState.countdownIndex.coerceIn(0, (liveState.countdowns.size - 1).coerceAtLeast(0))
+                )
             }
-            val diffDays = current?.let { WidgetHelpers.calculateCalendarDaysRemaining(it.targetEpochMillis, today, zone) } ?: 12L
-            val remHours = current?.let { ((it.targetEpochMillis - nowMillis).coerceAtLeast(0L) / 3_600_000L).coerceAtLeast(1L) } ?: 12L
-            val progress = current?.let { WidgetHelpers.computeCountdownProgress(it, nowMillis) } ?: 0.55f
-            val badgeText = current?.let { WidgetHelpers.formatCountdownBadge(it.targetEpochMillis, today, zone, nowMillis) } ?: "12d"
-            val kicker = when (diffDays) {
-                0L -> "IT'S TODAY"
-                1L -> "TOMORROW"
-                else -> "COUNTDOWN"
-            }
-            val subLine = current?.let {
-                "Day by day · ${WidgetHelpers.formatCountdownSubtitle(it, nowMillis, today, zone)}"
-            } ?: "Pick a goal to count down to"
+            val metrics = current?.let { WidgetHelpers.computeCountdownMetrics(it, nowMillis, today, zone) }
+            val progress = metrics?.progress ?: 0.55f
+            val badgeText = metrics?.badgeText ?: "12d"
+            val kicker = metrics?.kickerText ?: "COUNTDOWN"
+            val subLine = metrics?.let { "Day by day · ${it.subtitleText}" } ?: "Pick a goal to count down to"
 
-            val visualBmp = remember(theme, countdownStyle, progress, diffDays, remHours) {
-                val bigVal = if (diffDays > 0L) diffDays.toString() else "${remHours}h"
-                val unit = when {
-                    diffDays > 1L -> "DAYS"
-                    diffDays == 1L -> "DAY"
-                    else -> "HOURS"
-                }
-                val targetMs = current?.targetEpochMillis ?: (nowMillis + 12L * 24 * 60 * 60 * 1000)
-                val header = java.time.Instant.ofEpochMilli(targetMs)
+            val visualBmp = remember(
+                theme,
+                countdownStyle,
+                useSampleData,
+                current?.id,
+                current?.targetEpochMillis,
+                metrics?.bigValueText,
+                metrics?.unitLabel,
+                metrics?.headerDateText,
+                metrics?.progress,
+                metrics?.daysLeft
+            ) {
+                val bigVal = metrics?.bigValueText ?: "12"
+                val unit = metrics?.unitLabel ?: "DAYS"
+                val header = metrics?.headerDateText ?: java.time.Instant.ofEpochMilli(nowMillis + 12L * 24 * 60 * 60 * 1000)
                     .atZone(zone)
                     .format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
                     .uppercase()
+                val diffDays = metrics?.daysLeft ?: 12L
                 when (countdownStyle) {
                     CountdownWidgetStyle.RETRO_CALENDAR -> WidgetGraphicRenderer.renderRetroCalendarCard(
                         headerText = header,
@@ -668,7 +679,7 @@ private fun InteractiveBentoDemo(
                     CountdownWidgetStyle.CONCENTRIC_CIRCLES -> WidgetGraphicRenderer.renderConcentricRingsGauge(
                         outerProgress = progress,
                         innerProgress = ((30L - diffDays.coerceIn(0L, 30L)) / 30f).coerceIn(0.12f, 1f),
-                        centerTopText = if (diffDays > 0L) "${diffDays}d" else "${remHours}h",
+                        centerTopText = metrics?.concentricTopText ?: "12d",
                         centerSubText = "LEFT",
                         outerColor = accent,
                         innerColor = secondaryAccent,

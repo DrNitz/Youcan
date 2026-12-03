@@ -534,28 +534,12 @@ open class YoucanGlanceWidget(
         } else null
 
         val countdownVisualBmp = if (activeComponents.contains(WidgetComponent.COUNTDOWN) && nearestCountdown != null) {
-            val progress = WidgetHelpers.computeCountdownProgress(nearestCountdown, nowMillis)
-            val diffDays = WidgetHelpers.calculateCalendarDaysRemaining(nearestCountdown.targetEpochMillis, today, zone)
-            val remHours = ((nearestCountdown.targetEpochMillis - nowMillis).coerceAtLeast(0L) / 3_600_000L).coerceAtLeast(1L)
-            val bigValue = when {
-                diffDays > 0L -> diffDays.toString()
-                else -> "${remHours}h"
-            }
-            val unitLabel = when {
-                diffDays > 1L -> "DAYS"
-                diffDays == 1L -> "DAY"
-                else -> "HOURS"
-            }
-            val monthHeader = Instant.ofEpochMilli(nearestCountdown.targetEpochMillis)
-                .atZone(zone)
-                .format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
-                .uppercase()
-
+            val metrics = WidgetHelpers.computeCountdownMetrics(nearestCountdown, nowMillis, today, zone)
             when (countdownStyle) {
                 CountdownWidgetStyle.RETRO_CALENDAR -> WidgetGraphicRenderer.renderRetroCalendarCard(
-                    headerText = monthHeader,
-                    bigValueText = bigValue,
-                    unitText = unitLabel,
+                    headerText = metrics.headerDateText,
+                    bigValueText = metrics.bigValueText,
+                    unitText = metrics.unitLabel,
                     headerColor = paletteAccent,
                     headerTextColor = if (theme.isLight) Color.White else Color.Black,
                     bodyColor = paletteSubCard,
@@ -564,8 +548,8 @@ open class YoucanGlanceWidget(
                     mutedTextColor = paletteTextMuted
                 )
                 CountdownWidgetStyle.FLIPPING_CALENDAR -> WidgetGraphicRenderer.renderFlipCalendarCard(
-                    bigValueText = bigValue,
-                    unitText = unitLabel,
+                    bigValueText = metrics.bigValueText,
+                    unitText = metrics.unitLabel,
                     topHalfColor = paletteSubCard,
                     bottomHalfColor = paletteTrack,
                     hingeColor = Color(theme.colorHex),
@@ -574,9 +558,9 @@ open class YoucanGlanceWidget(
                     mutedTextColor = paletteTextMuted
                 )
                 CountdownWidgetStyle.CONCENTRIC_CIRCLES -> WidgetGraphicRenderer.renderConcentricRingsGauge(
-                    outerProgress = progress,
-                    innerProgress = ((30L - diffDays.coerceIn(0L, 30L)) / 30f).coerceIn(0.12f, 1f),
-                    centerTopText = if (diffDays > 0L) "${diffDays}d" else "${remHours}h",
+                    outerProgress = metrics.progress,
+                    innerProgress = ((30L - metrics.daysLeft.coerceIn(0L, 30L)) / 30f).coerceIn(0.12f, 1f),
+                    centerTopText = metrics.concentricTopText,
                     centerSubText = "LEFT",
                     outerColor = paletteAccent,
                     innerColor = paletteSecondary,
@@ -1604,28 +1588,16 @@ open class YoucanGlanceWidget(
             return
         }
 
-        val diffDays = WidgetHelpers.calculateCalendarDaysRemaining(
-            countdown.targetEpochMillis,
-            data.today,
-            data.zoneId
-        )
-        val badgeText = WidgetHelpers.formatCountdownBadge(
-            targetEpochMillis = countdown.targetEpochMillis,
-            today = data.today,
-            zoneId = data.zoneId,
-            nowMillis = data.nowMillis
-        )
-        val baseSubtitle = WidgetHelpers.formatCountdownSubtitle(
+        val metrics = WidgetHelpers.computeCountdownMetrics(
             countdown = countdown,
             nowMillis = data.nowMillis,
             today = data.today,
             zoneId = data.zoneId
         )
-        val kickerText = when (diffDays) {
-            0L -> "IT'S TODAY"
-            1L -> "TOMORROW"
-            else -> "COUNTDOWN"
-        }
+        val diffDays = metrics.calendarDays
+        val badgeText = metrics.badgeText
+        val baseSubtitle = metrics.subtitleText
+        val kickerText = metrics.kickerText
         val subtitleText = if (data.nearestCountdownPhaseSummary.isNotBlank()) {
             "${data.nearestCountdownPhaseSummary} · $baseSubtitle"
         } else if (diffDays == 0L) {
@@ -1633,7 +1605,7 @@ open class YoucanGlanceWidget(
         } else {
             "Day by day · $baseSubtitle"
         }
-        val progress = WidgetHelpers.computeCountdownProgress(countdown, data.nowMillis)
+        val progress = metrics.progress
         val accentTone = data.accentColor
         val cycleParams = actionParametersOf(
             GlanceKeyActionKey to data.glanceKey,

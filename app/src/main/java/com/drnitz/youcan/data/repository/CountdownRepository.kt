@@ -117,7 +117,16 @@ class CountdownRepository(
         syncStarsForDate(LocalDate.now())
         val savedItem = entity.copy(id = id).toBaseDomain()
         scheduleCountdownAlarms(savedItem)
-        runCatching { WidgetUpdateHelper.updateCountdownWidgets(context) }
+        runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                WidgetUpdateHelper.updateWidgetsNow(
+                    context,
+                    com.drnitz.youcan.widget.CountdownGlanceWidget(),
+                    com.drnitz.youcan.widget.DashboardGlanceWidget(),
+                    com.drnitz.youcan.widget.YoucanGlanceWidget()
+                )
+            }
+        }
         return id
     }
 
@@ -140,13 +149,31 @@ class CountdownRepository(
         }
         syncStarsForDate(LocalDate.now())
         scheduleCountdownAlarms(item)
-        runCatching { WidgetUpdateHelper.updateCountdownWidgets(context) }
+        runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                WidgetUpdateHelper.updateWidgetsNow(
+                    context,
+                    com.drnitz.youcan.widget.CountdownGlanceWidget(),
+                    com.drnitz.youcan.widget.DashboardGlanceWidget(),
+                    com.drnitz.youcan.widget.YoucanGlanceWidget()
+                )
+            }
+        }
     }
 
     suspend fun deleteCountdown(item: CountdownItem) {
         cancelCountdownAlarms(item)
         countdownDao.deleteCountdown(item.toEntity())
-        runCatching { WidgetUpdateHelper.updateCountdownWidgets(context) }
+        runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                WidgetUpdateHelper.updateWidgetsNow(
+                    context,
+                    com.drnitz.youcan.widget.CountdownGlanceWidget(),
+                    com.drnitz.youcan.widget.DashboardGlanceWidget(),
+                    com.drnitz.youcan.widget.YoucanGlanceWidget()
+                )
+            }
+        }
     }
 
     suspend fun syncStarsForDate(

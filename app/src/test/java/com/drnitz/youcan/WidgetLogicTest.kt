@@ -280,6 +280,47 @@ class WidgetLogicTest {
         )
     }
 
+    @Test
+    fun `computeCountdownMetrics matches real countdown days and updates as time advances`() {
+        val zone = ZoneId.of("UTC")
+        val day1Now = LocalDate.of(2026, 12, 1).atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
+        val target = LocalDate.of(2026, 12, 13).atTime(0, 0).atZone(zone).toInstant().toEpochMilli()
+        val countdown = com.drnitz.youcan.data.local.entity.ExamCountdownEntity(
+            id = 1,
+            title = "USMLE Step 1",
+            subject = "Medicine",
+            targetEpochMillis = target,
+            createdAtEpochMillis = day1Now - 10L * 86_400_000L,
+            startEpochMillis = day1Now - 5L * 86_400_000L
+        )
+
+        val m1 = WidgetHelpers.computeCountdownMetrics(
+            countdown = countdown,
+            nowMillis = day1Now,
+            today = LocalDate.of(2026, 12, 1),
+            zoneId = zone
+        )
+        val real1 = com.drnitz.youcan.domain.model.CountdownTimeCalculator.calculate(target, day1Now, zone)
+        assertEquals(real1.totalSeconds / 86400L, m1.daysLeft)
+        assertEquals("11", m1.bigValueText)
+        assertEquals("DAYS", m1.unitLabel)
+        assertEquals("11d", m1.concentricTopText)
+        assertEquals("DEC 13", m1.headerDateText)
+
+        // Advance 24 hours -> daysLeft decrements cleanly to 10
+        val day2Now = day1Now + 86_400_000L
+        val m2 = WidgetHelpers.computeCountdownMetrics(
+            countdown = countdown,
+            nowMillis = day2Now,
+            today = LocalDate.of(2026, 12, 2),
+            zoneId = zone
+        )
+        val real2 = com.drnitz.youcan.domain.model.CountdownTimeCalculator.calculate(target, day2Now, zone)
+        assertEquals(real2.totalSeconds / 86400L, m2.daysLeft)
+        assertEquals("10", m2.bigValueText)
+        assertTrue(m2.progress > m1.progress)
+    }
+
     private class InMemorySharedPrefs(private val data: Map<String, Any>) : SharedPreferences {
         override fun getAll(): MutableMap<String, *> = data.toMutableMap()
         override fun getString(key: String?, defValue: String?): String? = data[key] as? String ?: defValue

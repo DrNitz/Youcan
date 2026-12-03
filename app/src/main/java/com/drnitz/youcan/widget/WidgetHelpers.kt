@@ -246,12 +246,78 @@ object WidgetHelpers {
         countdown: ExamCountdownEntity,
         nowMillis: Long = System.currentTimeMillis()
     ): Float {
-        val span = (countdown.targetEpochMillis - countdown.createdAtEpochMillis).coerceAtLeast(1L)
-        if (countdown.createdAtEpochMillis <= 0L || countdown.targetEpochMillis <= countdown.createdAtEpochMillis) {
+        val startAnchor = when {
+            countdown.startEpochMillis > 0L && countdown.targetEpochMillis > countdown.startEpochMillis ->
+                countdown.startEpochMillis
+            countdown.createdAtEpochMillis > 0L && countdown.targetEpochMillis > countdown.createdAtEpochMillis ->
+                countdown.createdAtEpochMillis
+            else -> 0L
+        }
+        if (startAnchor <= 0L) {
             return 0.15f
         }
-        val elapsed = (nowMillis - countdown.createdAtEpochMillis).coerceIn(0L, span)
+        val span = (countdown.targetEpochMillis - startAnchor).coerceAtLeast(1L)
+        val elapsed = (nowMillis - startAnchor).coerceIn(0L, span)
         return (elapsed.toFloat() / span.toFloat()).coerceIn(0.05f, 1.0f)
+    }
+
+    /**
+     * Single source of truth for all countdown widget styles (Retro Calendar, Flipping Calendar,
+     * Concentric Circles, Progress Bar) so displayed days/hours always match the app's real countdown.
+     */
+    fun computeCountdownMetrics(
+        countdown: ExamCountdownEntity,
+        nowMillis: Long = System.currentTimeMillis(),
+        today: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()).toLocalDate(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): CountdownWidgetMetrics {
+        val remainingMillis = (countdown.targetEpochMillis - nowMillis).coerceAtLeast(0L)
+        val totalMinutes = remainingMillis / 60_000L
+        val totalHours = totalMinutes / 60L
+        val daysLeft = totalHours / 24L
+        val calendarDays = calculateCalendarDaysRemaining(countdown.targetEpochMillis, today, zoneId)
+        val bigValue = when {
+            daysLeft > 0L -> daysLeft.toString()
+            totalHours > 0L -> "${totalHours}h"
+            totalMinutes > 0L -> "${totalMinutes}m"
+            else -> "NOW"
+        }
+        val unitLabel = when {
+            daysLeft > 1L -> "DAYS"
+            daysLeft == 1L -> "DAY"
+            totalHours > 1L -> "HOURS"
+            totalHours == 1L -> "HOUR"
+            totalMinutes > 0L -> "MINS"
+            else -> "DUE"
+        }
+        val concentricTop = when {
+            daysLeft > 0L -> "${daysLeft}d"
+            totalHours > 0L -> "${totalHours}h"
+            totalMinutes > 0L -> "${totalMinutes}m"
+            else -> "NOW"
+        }
+        val headerDate = Instant.ofEpochMilli(countdown.targetEpochMillis)
+            .atZone(zoneId)
+            .format(DateTimeFormatter.ofPattern("MMM d"))
+            .uppercase()
+        val kicker = when (calendarDays) {
+            0L -> "IT'S TODAY"
+            1L -> "TOMORROW"
+            else -> "COUNTDOWN"
+        }
+        return CountdownWidgetMetrics(
+            daysLeft = daysLeft,
+            totalHoursLeft = totalHours,
+            calendarDays = calendarDays,
+            progress = computeCountdownProgress(countdown, nowMillis),
+            bigValueText = bigValue,
+            unitLabel = unitLabel,
+            concentricTopText = concentricTop,
+            headerDateText = headerDate,
+            badgeText = formatCountdownBadge(countdown.targetEpochMillis, today, zoneId, nowMillis),
+            subtitleText = formatCountdownSubtitle(countdown, nowMillis, today, zoneId),
+            kickerText = kicker
+        )
     }
 
     fun prioritizeTasksForWidget(tasks: List<DailyPlanEntity>): List<DailyPlanEntity> {
@@ -346,6 +412,20 @@ object WidgetHelpers {
         }
     }
 }
+
+data class CountdownWidgetMetrics(
+    val daysLeft: Long,
+    val totalHoursLeft: Long,
+    val calendarDays: Long,
+    val progress: Float,
+    val bigValueText: String,
+    val unitLabel: String,
+    val concentricTopText: String,
+    val headerDateText: String,
+    val badgeText: String,
+    val subtitleText: String,
+    val kickerText: String
+)
 
 data class GlanceWidgetBinding(
     val widget: androidx.glance.appwidget.GlanceAppWidget,

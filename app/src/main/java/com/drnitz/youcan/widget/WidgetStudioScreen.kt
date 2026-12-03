@@ -444,10 +444,15 @@ fun WidgetStudioScreen(
         }
     }
 
+    val previewCountdownIndex = remember(appWidgetId, upcomingLiveCountdowns.size) {
+        WidgetHelpers.resolveCountdownIndex(sp, appWidgetId, "", upcomingLiveCountdowns.size)
+    }
+
     val livePreviewState = remember(
         liveTasks,
         liveReminders,
         upcomingLiveCountdowns,
+        previewCountdownIndex,
         liveStreakData,
         weekSessions,
         hasUsagePermission,
@@ -462,6 +467,7 @@ fun WidgetStudioScreen(
             tasks = WidgetHelpers.prioritizeTasksForWidget(liveTasks),
             reminders = WidgetHelpers.prioritizeRemindersForWidget(liveReminders),
             countdowns = upcomingLiveCountdowns,
+            countdownIndex = previewCountdownIndex,
             streakData = liveStreakData,
             weekTotalMinutes = weekSessions.sumOf { it.durationSeconds } / 60,
             weekCompletedCount = weekSessions.count { it.isCompleted },
@@ -503,6 +509,17 @@ fun WidgetStudioScreen(
         editor.putString("widget_quote_style", quoteStyle.name)
         editor.putFloat("widget_transparency", transparency)
         editor.putBoolean("widget_amoled", selectedTheme == WidgetBackgroundTheme.AMOLED)
+        if (!validWidgetId) {
+            // Global Widget Studio save: clear stale per-widget style/theme overrides so placed widgets reflect the new theme/countdown style.
+            val styleSuffixes = listOf("_theme", "_countdown_style", "_schedule_style", "_quote_style", "_transparency")
+            for (prefKey in sp.all.keys) {
+                if (prefKey.startsWith("widget_") && styleSuffixes.any { prefKey.endsWith(it) } &&
+                    prefKey !in setOf("widget_theme", "widget_countdown_style", "widget_schedule_style", "widget_quote_style", "widget_transparency")
+                ) {
+                    editor.remove(prefKey)
+                }
+            }
+        }
         editor.apply()
 
         coroutineScope.launch {
@@ -523,11 +540,11 @@ fun WidgetStudioScreen(
                             .putString("widget_${glanceId}_comp2", comp2.name)
                     }
                     glanceEdit.apply()
-                    widgetBinding.widget.update(context, glanceId)
                 }
             }
 
             WidgetUpdateHelper.updateAllNow(context)
+            WidgetUpdateHelper.scheduleAllWidgetSync(context)
 
             if (andPin) {
                 val receiverClass = when {

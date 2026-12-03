@@ -43,12 +43,14 @@ object WidgetUpdateHelper {
             val glanceManager = GlanceAppWidgetManager(appContext)
             val glanceIds = glanceManager.getGlanceIds(widget.javaClass)
             if (glanceIds.isEmpty()) return
-            val nextTick = nonceCounter.incrementAndGet()
+            // Use wall-clock time + monotonic counter so SYNC_TICK_KEY never collides across process restarts.
+            val candidateTick = maxOf(System.currentTimeMillis(), nonceCounter.incrementAndGet())
             for (glanceId in glanceIds) {
                 try {
                     updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        val prev = prefs[SYNC_TICK_KEY] ?: 0L
                         prefs.toMutablePreferences().apply {
-                            this[SYNC_TICK_KEY] = nextTick
+                            this[SYNC_TICK_KEY] = maxOf(prev + 1L, candidateTick)
                         }
                     }
                     widget.update(appContext, glanceId)
@@ -198,14 +200,7 @@ object WidgetUpdateHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextMidnightMillis, pendingIntent)
-            } else {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, nextMidnightMillis, pendingIntent)
-            }
-        } catch (_: Exception) {
-        }
+        scheduleExactOrInexactAlarm(alarmManager, nextMidnightMillis, pendingIntent)
     }
 
     fun scheduleHourlyRefresh(context: Context) {
@@ -227,11 +222,37 @@ object WidgetUpdateHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        scheduleExactOrInexactAlarm(alarmManager, nextHourMillis, pendingIntent)
+    }
+
+    private fun scheduleExactOrInexactAlarm(
+        alarmManager: AlarmManager,
+        triggerAtMillis: Long,
+        pendingIntent: PendingIntent
+    ) {
         try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextHourMillis, pendingIntent)
-            } else {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, nextHourMillis, pendingIntent)
+            when {
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S -> {
+                    if (alarmManager.canScheduleExactAlarms()) {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                    } else {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                    }
+                }
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M -> {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                }
+                else -> {
+                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                }
+            }
+        } catch (_: SecurityException) {
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                }
             }
         } catch (_: Exception) {
         }
@@ -267,6 +288,9 @@ object WidgetUpdateHelper {
             editor.remove("widget_${appWidgetId}_comp1")
             editor.remove("widget_${appWidgetId}_comp2")
             editor.remove("widget_${appWidgetId}_theme")
+            editor.remove("widget_${appWidgetId}_countdown_style")
+            editor.remove("widget_${appWidgetId}_schedule_style")
+            editor.remove("widget_${appWidgetId}_quote_style")
             editor.remove("widget_${appWidgetId}_transparency")
             editor.remove("quote_index_$appWidgetId")
             editor.remove("countdown_index_$appWidgetId")

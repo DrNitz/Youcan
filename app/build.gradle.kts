@@ -35,8 +35,8 @@ android {
         applicationId = "com.drnitz.youcan"
         minSdk = 26
         targetSdk = 36
-        versionCode = (findProperty("youcanVersionCode") as? String)?.toIntOrNull() ?: 1
-        versionName = (findProperty("youcanVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        versionCode = (findProperty("youcanVersionCode") as? String)?.toIntOrNull() ?: 2
+        versionName = (findProperty("youcanVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

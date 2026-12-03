@@ -12,9 +12,11 @@ abstract class BaseYoucanWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val pendingResult = goAsync()
+        val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                WidgetUpdateHelper.updateWidgetsNow(context.applicationContext, glanceAppWidget)
+                WidgetUpdateHelper.updateWidgetsNow(appContext, glanceAppWidget)
+                WidgetUpdateHelper.scheduleAllWidgetSync(appContext)
             } finally {
                 pendingResult.finish()
             }
