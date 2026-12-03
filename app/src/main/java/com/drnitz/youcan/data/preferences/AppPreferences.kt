@@ -123,7 +123,11 @@ data class UserPreferences(
     val showMascotInNotifications: Boolean = false,
     val workspacePresetId: String = WorkspacePreset.FULL.id,
     val enabledFeatureModuleIds: Set<String> = AppFeatureModule.entries.map { it.id }.toSet(),
-    val featureModuleOrderIds: List<String> = AppFeatureModule.entries.map { it.id }
+    val featureModuleOrderIds: List<String> = AppFeatureModule.entries.map { it.id },
+    val reviewPromptState: String = "NONE",
+    val reviewLastPromptMillis: Long = 0L,
+    val reviewFirstSeenMillis: Long = 0L,
+    val reviewNotNowCount: Int = 0
 ) {
     val isDarkMode: Boolean?
         get() = when (darkMode) {
@@ -184,6 +188,10 @@ class AppPreferences(private val context: Context) {
         val WORKSPACE_PRESET = stringPreferencesKey("workspace_preset")
         val ENABLED_FEATURE_MODULES = androidx.datastore.preferences.core.stringSetPreferencesKey("enabled_feature_modules")
         val FEATURE_MODULE_ORDER = stringPreferencesKey("feature_module_order")
+        val REVIEW_PROMPT_STATE = stringPreferencesKey("review_prompt_state")
+        val REVIEW_LAST_PROMPT_MILLIS = longPreferencesKey("review_last_prompt_millis")
+        val REVIEW_FIRST_SEEN_MILLIS = longPreferencesKey("review_first_seen_millis")
+        val REVIEW_NOT_NOW_COUNT = intPreferencesKey("review_not_now_count")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -248,7 +256,11 @@ class AppPreferences(private val context: Context) {
                 ?.split(",")
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
-                ?: AppFeatureModule.entries.map { it.id }
+                ?: AppFeatureModule.entries.map { it.id },
+            reviewPromptState = prefs[Keys.REVIEW_PROMPT_STATE] ?: "NONE",
+            reviewLastPromptMillis = prefs[Keys.REVIEW_LAST_PROMPT_MILLIS] ?: 0L,
+            reviewFirstSeenMillis = prefs[Keys.REVIEW_FIRST_SEEN_MILLIS] ?: 0L,
+            reviewNotNowCount = prefs[Keys.REVIEW_NOT_NOW_COUNT] ?: 0
         )
     }
 
@@ -500,6 +512,36 @@ class AppPreferences(private val context: Context) {
             // Ensure Distraction Shield blocks whenever enabled without requiring a study timer
             prefs[Keys.BLOCK_DURING_FOCUS_ONLY] = false
             prefs[Keys.BLOCKER_DEFAULTS_MIGRATED] = true
+        }
+    }
+
+    suspend fun ensureReviewFirstSeenTimestamp(nowMillis: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            if ((prefs[Keys.REVIEW_FIRST_SEEN_MILLIS] ?: 0L) <= 0L) {
+                prefs[Keys.REVIEW_FIRST_SEEN_MILLIS] = nowMillis
+            }
+        }
+    }
+
+    suspend fun recordReviewRated() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.REVIEW_PROMPT_STATE] = "RATED"
+            prefs[Keys.REVIEW_LAST_PROMPT_MILLIS] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun recordReviewRemindLater(nowMillis: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.REVIEW_PROMPT_STATE] = "REMIND_LATER"
+            prefs[Keys.REVIEW_LAST_PROMPT_MILLIS] = nowMillis
+        }
+    }
+
+    suspend fun recordReviewNotNow(nowMillis: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.REVIEW_PROMPT_STATE] = "NOT_NOW"
+            prefs[Keys.REVIEW_LAST_PROMPT_MILLIS] = nowMillis
+            prefs[Keys.REVIEW_NOT_NOW_COUNT] = (prefs[Keys.REVIEW_NOT_NOW_COUNT] ?: 0) + 1
         }
     }
 

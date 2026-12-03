@@ -184,6 +184,9 @@ dependencies {
     // On-device ONNX Runtime for Mascot background removal & cartoonization
     implementation(libs.onnxruntime.android)
 
+    // Google Play In-App Review
+    implementation(libs.play.review.ktx)
+
     // Tooling & Tests
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

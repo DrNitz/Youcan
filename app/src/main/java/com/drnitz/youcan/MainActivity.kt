@@ -216,6 +216,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             app.preferences.applyEmberRefreshIfNeeded()
             app.preferences.applyBlockerDefaultsMigrationIfNeeded()
+            app.preferences.ensureReviewFirstSeenTimestamp()
             try {
                 val userPrefs = app.preferences.userPreferencesFlow.first()
                 if (userPrefs.appBlockerEnabled &&
@@ -230,6 +231,48 @@ class MainActivity : ComponentActivity() {
         setContent {
             val loadedPrefs by app.preferences.userPreferencesFlow.collectAsStateWithLifecycle(initialValue = null)
             val userPrefs = loadedPrefs ?: UserPreferences()
+            val allSessions by remember(app.database) {
+                app.database.sessionDao().getAllSessions()
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            val completedSessionsCount = remember(allSessions) { allSessions.count { it.isCompleted } }
+            var showRateAppDialog by remember { mutableStateOf(false) }
+            var hasEvaluatedReviewPrompt by remember { mutableStateOf(false) }
+            var lastKnownCompletedCount by remember { mutableIntStateOf(-1) }
+
+            LaunchedEffect(loadedPrefs, completedSessionsCount) {
+                if (loadedPrefs == null) return@LaunchedEffect
+                val prevCount = lastKnownCompletedCount
+                lastKnownCompletedCount = completedSessionsCount
+                val justCompletedSession = prevCount in 0 until completedSessionsCount
+                if (!hasEvaluatedReviewPrompt || justCompletedSession) {
+                    hasEvaluatedReviewPrompt = true
+                    if (com.drnitz.youcan.core.util.InAppReviewHelper.shouldShowReviewPrompt(
+                            prefs = userPrefs,
+                            completedSessionsCount = completedSessionsCount
+                        )
+                    ) {
+                        showRateAppDialog = true
+                    }
+                }
+            }
+
+            if (showRateAppDialog) {
+                com.drnitz.youcan.ui.components.RateAppDialog(
+                    onRateNow = {
+                        showRateAppDialog = false
+                        lifecycleScope.launch { app.preferences.recordReviewRated() }
+                        com.drnitz.youcan.core.util.InAppReviewHelper.launchPlayInAppReviewOrStore(this@MainActivity)
+                    },
+                    onRemindLater = {
+                        showRateAppDialog = false
+                        lifecycleScope.launch { app.preferences.recordReviewRemindLater() }
+                    },
+                    onNotNow = {
+                        showRateAppDialog = false
+                        lifecycleScope.launch { app.preferences.recordReviewNotNow() }
+                    }
+                )
+            }
             val systemInDark = isSystemInDarkTheme()
             val isDark = userPrefs.isDarkMode ?: systemInDark
 

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.PushPin
@@ -1070,7 +1071,8 @@ internal fun DataSettingsContent(
     onSetReducedMotion: (Boolean) -> Unit,
     onExportClick: () -> Unit,
     onImportClick: () -> Unit,
-    onOpenPrivacyNotice: () -> Unit
+    onOpenPrivacyNotice: () -> Unit,
+    onRateApp: () -> Unit = {}
 ) {
     val haptic = rememberHapticFeedback()
 
@@ -1093,6 +1095,13 @@ internal fun DataSettingsContent(
                 subtitle = "Review what stays local on your phone",
                 icon = Icons.Rounded.PrivacyTip,
                 onClick = onOpenPrivacyNotice
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+            SettingsNavRow(
+                title = "Rate Youcan on Play Store",
+                subtitle = "Share your feedback on Google Play",
+                icon = Icons.Rounded.Star,
+                onClick = onRateApp
             )
         }
     }

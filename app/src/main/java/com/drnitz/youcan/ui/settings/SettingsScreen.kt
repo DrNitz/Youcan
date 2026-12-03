@@ -151,6 +151,7 @@ fun SettingsScreen(
     var showOverlayDisclosure by rememberSaveable { mutableStateOf(false) }
     var showUsageDisclosure by rememberSaveable { mutableStateOf(false) }
     var showPrivacyNoticeDialog by rememberSaveable { mutableStateOf(false) }
+    var showRateAppDialog by rememberSaveable { mutableStateOf(false) }
     var backupMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -223,6 +224,25 @@ fun SettingsScreen(
                 Button(onClick = { showPrivacyNoticeDialog = false }) {
                     Text("Close")
                 }
+            }
+        )
+    }
+
+    if (showRateAppDialog) {
+        val app = context.applicationContext as? com.drnitz.youcan.YoucanApplication
+        com.drnitz.youcan.ui.components.RateAppDialog(
+            onRateNow = {
+                showRateAppDialog = false
+                scope.launch { app?.preferences?.recordReviewRated() }
+                com.drnitz.youcan.core.util.InAppReviewHelper.launchPlayInAppReviewOrStore(context)
+            },
+            onRemindLater = {
+                showRateAppDialog = false
+                scope.launch { app?.preferences?.recordReviewRemindLater() }
+            },
+            onNotNow = {
+                showRateAppDialog = false
+                scope.launch { app?.preferences?.recordReviewNotNow() }
             }
         )
     }
@@ -420,7 +440,8 @@ fun SettingsScreen(
                 onImportClick = {
                     importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                 },
-                onOpenPrivacyNotice = { showPrivacyNoticeDialog = true }
+                onOpenPrivacyNotice = { showPrivacyNoticeDialog = true },
+                onRateApp = { showRateAppDialog = true }
             )
         }
     }
